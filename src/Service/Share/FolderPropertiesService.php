@@ -79,7 +79,7 @@ class FolderPropertiesService
 
         $publicActive = $publicCount > 0 || $hasEffectiveFolderPublicPolicy;
 
-        // Friends "Oui" only when at least one active grant exists on a file, or folder subtree is empty but folder-level friend intents remain (no stale JSON while files exist).
+        // Friends "Oui" when at least one active file grant exists in the subtree, or the folder (or an ancestor) carries an active folder-level friends policy.
         $friendsActive = $friendsCount > 0 || $hasFolderFriendsPolicy;
 
         $hasPublicExpirationListingClock = $publicActive

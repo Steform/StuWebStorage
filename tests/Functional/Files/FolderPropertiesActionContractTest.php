@@ -62,34 +62,41 @@ final class FolderPropertiesActionContractTest extends TestCase
     }
 
     /**
-     * @brief Upload into a shared folder must not revive friends access when prior subtree grants are all expired.
+     * @brief Files placed in a shared folder must inherit friends access from the folder-level grant channel.
      * @param void No input parameter.
      * @return void
-     * @date 2026-05-02
+     * @date 2026-11-10
      * @author Stephane H.
      */
-    public function testFolderUploadFriendsSyncUsesSubtreeGrantTemplate(): void
+    public function testFolderFriendsSharingUsesFolderGrantTemplate(): void
     {
         $controller = $this->readSource('src/Controller/FilesController.php');
-        self::assertStringContainsString('hasAnyGrantForOwnerFolderSubtreeGrantee', $controller);
-        self::assertStringContainsString('findOneActiveGrantForOwnerFolderSubtreeGrantee', $controller);
+        self::assertStringContainsString('applyFolderFriendsIntent', $controller);
+        self::assertStringContainsString('folderShareGrantRepository', $controller);
 
-        $repo = $this->readSource('src/Repository/ShareGrantRepository.php');
-        self::assertStringContainsString('function hasAnyGrantForOwnerFolderSubtreeGrantee', $repo);
-        self::assertStringContainsString('function findOneActiveGrantForOwnerFolderSubtreeGrantee', $repo);
+        $service = $this->readSource('src/Service/Share/FriendsShareService.php');
+        self::assertStringContainsString('function applyFolderFriendsIntent', $service);
+        self::assertStringContainsString('FolderShareGrant', $service);
+
+        $folderGrants = $this->readSource('src/Repository/FolderShareGrantRepository.php');
+        self::assertStringContainsString('function hasActiveGrantForFileFolder', $folderGrants);
+
+        $authorization = $this->readSource('src/Service/Share/FolderShareAuthorizationService.php');
+        self::assertStringContainsString('hasActiveGrantForFileFolder', $authorization);
     }
 
     /**
-     * @brief Owner listing and share state must use active friend grants only, and folder friends flag must ignore stale JSON when files exist.
+     * @brief Owner listing and share state must use active friend grants only, including active folder-level policies.
      * @param void No input parameter.
      * @return void
-     * @date 2026-05-02
+     * @date 2026-11-10
      * @author Stephane H.
      */
     public function testActiveFriendsGrantsOnlyInOwnerListingAndFolderState(): void
     {
         $props = $this->readSource('src/Service/Share/FolderPropertiesService.php');
-        self::assertStringContainsString('$friendsActive = $friendsCount > 0 || ($filesInSubtree === 0 && $hasFolderFriendsPolicy)', $props);
+        self::assertStringContainsString('$friendsActive = $friendsCount > 0 || $hasFolderFriendsPolicy', $props);
+        self::assertStringContainsString('hasAnyActiveGrantOnFolderOrAncestor', $props);
 
         $grants = $this->readSource('src/Repository/ShareGrantRepository.php');
         self::assertStringContainsString('function findActiveGranteeIdsBySharedFile', $grants);
