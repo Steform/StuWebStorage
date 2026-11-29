@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Entity\SharedFile;
 use App\Repository\SharedFileRepository;
 use App\Service\File\V2SegmentIndexService;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -35,7 +36,8 @@ final class BuildV2SegmentIndexCommand extends Command
     {
         $this
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Scan only, do not write index files')
-            ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Maximum files to process', '0');
+            ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Maximum files to process', '0')
+            ->addOption('id', null, InputOption::VALUE_REQUIRED, 'Process only this shared file id', '0');
     }
 
     /**
@@ -51,12 +53,27 @@ final class BuildV2SegmentIndexCommand extends Command
         $io = new SymfonyStyle($input, $output);
         $dryRun = (bool) $input->getOption('dry-run');
         $limit = max(0, (int) $input->getOption('limit'));
+        $fileId = max(0, (int) $input->getOption('id'));
+
+        if ($fileId > 0) {
+            $one = $this->sharedFileRepository->find($fileId);
+            if (!$one instanceof SharedFile) {
+                $io->error(sprintf('Shared file %d was not found.', $fileId));
+
+                return Command::FAILURE;
+            }
+            $files = [$one];
+        } else {
+            $files = $this->sharedFileRepository->findAll();
+        }
 
         $processed = 0;
         $built = 0;
+        $rebuilt = 0;
+        $present = 0;
         $skipped = 0;
 
-        foreach ($this->sharedFileRepository->findAll() as $sharedFile) {
+        foreach ($files as $sharedFile) {
             if ($limit > 0 && $processed >= $limit) {
                 break;
             }
@@ -68,16 +85,24 @@ final class BuildV2SegmentIndexCommand extends Command
             }
 
             ++$processed;
-            $ok = $this->segmentIndexService->buildIndexIfMissing($storagePath, $dryRun);
-            if ($ok) {
+            $status = $this->segmentIndexService->buildIndex($storagePath, $dryRun);
+            if ($status === 'built') {
                 ++$built;
+            } elseif ($status === 'rebuilt') {
+                ++$rebuilt;
+            } elseif ($status === 'present') {
+                ++$present;
+            } else {
+                ++$skipped;
             }
         }
 
         $io->success(sprintf(
-            'Processed %d file(s); indexed %d; skipped %d%s',
+            'Processed %d file(s); built %d; rebuilt %d; already valid %d; skipped %d%s',
             $processed,
             $built,
+            $rebuilt,
+            $present,
             $skipped,
             $dryRun ? ' (dry-run)' : '',
         ));

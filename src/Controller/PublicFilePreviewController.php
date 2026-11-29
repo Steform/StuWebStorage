@@ -1,15 +1,20 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Controller;
 
+use App\Entity\SharedFile;
 use App\File\PublicImagePreviewSupport;
 use App\Repository\SharedFileRepository;
-use App\Entity\SharedFile;
-use App\Service\File\FileEncryptionService;
+use App\Service\Download\EncryptedRangeReader;
+use App\Service\Download\FileDownloadResource;
+use App\Service\Download\RangeStreamResponder;
 use App\Service\Share\PublicLandingAccessService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\HeaderUtils;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
@@ -17,27 +22,41 @@ use Symfony\Component\Routing\Attribute\Route;
  */
 class PublicFilePreviewController extends AbstractController
 {
+    /**
+     * @brief Wire public image preview onto the shared range responder.
+     * @param SharedFileRepository $sharedFileRepository Shared file aggregate repository.
+     * @param PublicLandingAccessService $publicLandingAccessService Public share access gate.
+     * @param EncryptedRangeReader $encryptedRangeReader CVF2 range reader.
+     * @param RangeStreamResponder $rangeStreamResponder RFC 9110 responder.
+     * @param int $publicDownloadInlineMaxBytes Maximum plaintext size served inline.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
     public function __construct(
         private readonly SharedFileRepository $sharedFileRepository,
-        private readonly FileEncryptionService $fileEncryptionService,
         private readonly PublicLandingAccessService $publicLandingAccessService,
+        private readonly EncryptedRangeReader $encryptedRangeReader,
+        private readonly RangeStreamResponder $rangeStreamResponder,
+        private readonly int $publicDownloadInlineMaxBytes = 3145728,
     ) {
     }
 
     /**
-     * @brief Return decrypted image bytes for inline display (not for TOTP; download still requires e-mail code).
+     * @brief Stream a public image inline when it stays under the inline byte cap.
+     * @param Request $request HTTP request (Range / validators).
      * @param string $publicToken Opaque public token in the share URL.
      * @return Response
-     * @date 2026-05-02
+     * @date 2026-11-27
      * @author Stephane H.
      */
     #[Route(
         path: '/p/{publicToken}/preview',
         name: 'file_public_preview',
-        methods: ['GET'],
+        methods: ['GET', 'HEAD'],
         requirements: ['publicToken' => '[a-f0-9]{32,128}'],
     )]
-    public function show(string $publicToken): Response
+    public function show(Request $request, string $publicToken): Response
     {
         $sharedFile = $this->sharedFileRepository->findOneByPublicToken($publicToken);
         $sharedFile = $this->publicLandingAccessService->requireAccessiblePublicSharedFile($sharedFile);
@@ -45,49 +64,44 @@ class PublicFilePreviewController extends AbstractController
             throw $this->createNotFoundException();
         }
 
-        try {
-            $content = $this->fileEncryptionService->decryptFromStorage($sharedFile->getStoragePath());
-        } catch (\RuntimeException) {
+        $byteSize = (int) $sharedFile->getByteSize();
+        if ($byteSize > $this->publicDownloadInlineMaxBytes) {
+            return new Response('', Response::HTTP_REQUEST_ENTITY_TOO_LARGE);
+        }
+
+        $storagePath = $sharedFile->getStoragePath();
+        if ($storagePath === '' || !is_readable($storagePath)) {
             return new Response('', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
-        $mime = $this->detectMimeType($content, $sharedFile);
-        $inline = HeaderUtils::makeDisposition(
-            HeaderUtils::DISPOSITION_INLINE,
-            $sharedFile->getOriginalFileName(),
-            'preview.bin'
+        $resource = new FileDownloadResource(
+            $sharedFile,
+            $this->encryptedRangeReader,
+            $this->mimeFromExtension($sharedFile),
         );
 
-        return new Response(
-            $content,
-            Response::HTTP_OK,
+        return $this->rangeStreamResponder->respond(
+            $request,
+            $resource,
             [
-                'Content-Type' => $mime,
-                'Content-Disposition' => $inline,
-                'Content-Length' => (string) strlen($content),
-                'Cache-Control' => 'private, max-age=300',
-            ]
+                'sharedFileId' => (int) ($sharedFile->getId() ?? 0),
+                'actorType' => 'public',
+                'bytesTotal' => $byteSize,
+                'extra' => ['resource_kind' => 'public_preview'],
+            ],
+            HeaderUtils::DISPOSITION_INLINE,
         );
     }
 
     /**
-     * @brief Best-effort MIME from bytes and file metadata.
-     * @param string $content Decrypted file bytes.
+     * @brief MIME type from the stored file extension.
      * @param SharedFile $sharedFile Shared file row.
      * @return string
-     * @date 2026-04-28
+     * @date 2026-11-27
      * @author Stephane H.
      */
-    private function detectMimeType(string $content, SharedFile $sharedFile): string
+    private function mimeFromExtension(SharedFile $sharedFile): string
     {
-        if ($content !== '' && class_exists(\finfo::class)) {
-            $finfo = new \finfo(FILEINFO_MIME_TYPE);
-            $detected = $finfo->buffer($content);
-            if (is_string($detected) && $detected !== '') {
-                return $detected;
-            }
-        }
-
         $ext = strtolower($sharedFile->getFileExtension());
         $map = [
             'png' => 'image/png',

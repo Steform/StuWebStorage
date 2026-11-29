@@ -31,7 +31,7 @@ If you change encrypt/decrypt APIs, segment size, finalize, long crypto UI, task
 
 1. Keep progress ticks + `TransferEta` wiring correct.
 2. Keep dismiss/background/cancel semantics consistent.
-3. **Disk**: refuse **before upload** if free space cannot cover the encrypt peak; mid-job failure → `failed` + cleanup, no ghost `SharedFile`.
+3. **Disk**: refuse **before upload** if free space cannot cover the encrypt peak; mid-job failure → `failed`, partial cipher deleted, plaintext kept 24h for **Réessayer** (`EPIC-ENC-RETRY`), no ghost `SharedFile`. Cancel and purge-all still delete the plaintext immediately.
 4. **Quota**: count **only the final encrypted file**, not the temporary `.part`.
 5. Update i18n and contract/smoke tests (incl. large-volume smokes when behavior changes).
 

@@ -25,6 +25,7 @@ final class MaintenanceModeTest extends WebTestCase
      */
     protected function tearDown(): void
     {
+        $this->resetFilesStorageFeatureFlag();
         TestUserProvider::reset();
         parent::tearDown();
     }
@@ -137,6 +138,20 @@ final class MaintenanceModeTest extends WebTestCase
         $settings = $repository->getOrCreateSingleton();
         $settings->setMaintenanceModeEnabled(false);
         $entityManager->flush();
+    }
+
+    /**
+     * @brief Restore files storage env override after feature-flag WebTests.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function resetFilesStorageFeatureFlag(): void
+    {
+        $_ENV['APP_FILES_STORAGE_ENABLED'] = '1';
+        $_SERVER['APP_FILES_STORAGE_ENABLED'] = '1';
+        putenv('APP_FILES_STORAGE_ENABLED=1');
+        static::ensureKernelShutdown();
     }
 
     /**

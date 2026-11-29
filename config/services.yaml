@@ -16,29 +16,26 @@ parameters:
   app.allowed_assignable_roles: ['ROLE_USER', 'ROLE_ADMIN', 'ROLE_SHARE', 'ROLE_SHARE_SEND', 'ROLE_SHARE_PUBLIC', 'ROLE_SHARE_FRIENDS']
   app.public_download_inline_max_bytes: 3145728
   app.public_download_ticket_ttl_seconds: 900
-  app.public_folder_zip_max_total_bytes: 524288000
-  app.public_folder_zip_max_file_count: 2000
-  app.public_folder_zip_max_build_seconds: 120
   # Chunk upload: fast default 2 MiB; fallback 1 MiB after gateway timeout (EPIC-UP-504b).
   app.upload_chunk_bytes: 2097152
   app.upload_chunk_bytes_fallback: 1048576
   app.upload_chunk_bytes_min: 262144
   app.upload_chunk_time_budget_ms: 25000
-  app.download_direct_max_bytes: '%env(int:APP_DOWNLOAD_DIRECT_MAX_BYTES)%'
-  app.download_manager_ui_threshold_bytes: '%env(int:APP_DOWNLOAD_DIRECT_MAX_BYTES)%'
   app.download_token_ttl_seconds: 7200
   env(APP_DOWNLOAD_GRANT_TTL_SECONDS): '604800'
   env(APP_DOWNLOAD_ARCHIVE_TTL_SECONDS): '604800'
   env(APP_DOWNLOAD_ARCHIVE_MAX_TOTAL_BYTES): '0'
   env(APP_DOWNLOAD_ARCHIVE_MAX_ENTRIES): '10000'
   env(APP_DOWNLOAD_ARCHIVE_TICK_SECONDS): '20'
-  env(APP_DOWNLOAD_LAZY_INDEX_MAX_BYTES): '1073741824'
   app.download_grant_ttl_seconds: '%env(int:APP_DOWNLOAD_GRANT_TTL_SECONDS)%'
+  env(APP_DOWNLOAD_GRANT_SLIDE_SECONDS): '604800'
+  env(APP_DOWNLOAD_GRANT_HARD_CAP_SECONDS): '7776000'
+  app.download_grant_slide_seconds: '%env(int:APP_DOWNLOAD_GRANT_SLIDE_SECONDS)%'
+  app.download_grant_hard_cap_seconds: '%env(int:APP_DOWNLOAD_GRANT_HARD_CAP_SECONDS)%'
   app.download_archive_ttl_seconds: '%env(int:APP_DOWNLOAD_ARCHIVE_TTL_SECONDS)%'
   app.download_archive_max_total_bytes: '%env(int:APP_DOWNLOAD_ARCHIVE_MAX_TOTAL_BYTES)%'
   app.download_archive_max_entries: '%env(int:APP_DOWNLOAD_ARCHIVE_MAX_ENTRIES)%'
   app.download_archive_tick_seconds: '%env(int:APP_DOWNLOAD_ARCHIVE_TICK_SECONDS)%'
-  app.download_lazy_index_max_bytes: '%env(int:APP_DOWNLOAD_LAZY_INDEX_MAX_BYTES)%'
   app.version: ''
   app.site_title: 'StuWebStorage'
   app.antibot_threshold: 50
@@ -169,8 +166,6 @@ services:
   App\Controller\FilesController:
     arguments:
       $projectDir: '%kernel.project_dir%'
-      $downloadDirectMaxBytes: '%app.download_direct_max_bytes%'
-      $downloadManagerUiThresholdBytes: '%app.download_manager_ui_threshold_bytes%'
 
   App\Service\Audit\UploadDiagnosticLogger:
     arguments:
@@ -188,14 +183,19 @@ services:
     arguments:
       $projectDir: '%kernel.project_dir%'
 
+  App\Service\File\ChunkUploadOpsService:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+
   App\Service\Download\DownloadGrantService:
     arguments:
       $appSecret: '%kernel.secret%'
-      $ttlSeconds: '%app.download_grant_ttl_seconds%'
+      $slideSeconds: '%app.download_grant_slide_seconds%'
+      $hardCapSeconds: '%app.download_grant_hard_cap_seconds%'
 
-  App\Service\Download\EncryptedRangeReader:
+  App\Service\Download\DownloadTransferLeaseService:
     arguments:
-      $lazyIndexMaxBytes: '%app.download_lazy_index_max_bytes%'
+      $slideSeconds: '%app.download_grant_slide_seconds%'
 
   App\Service\Download\DownloadArchiveService:
     arguments:
@@ -209,12 +209,10 @@ services:
       $publicDownloadTicketCache: '@cache.app'
       $publicDownloadInlineMaxBytes: '%app.public_download_inline_max_bytes%'
       $publicDownloadTicketTtlSeconds: '%app.download_grant_ttl_seconds%'
-      $downloadDirectMaxBytes: '%app.download_direct_max_bytes%'
-      $downloadManagerUiThresholdBytes: '%app.download_manager_ui_threshold_bytes%'
 
-  App\Controller\PublicFileLandingController:
+  App\Controller\PublicFilePreviewController:
     arguments:
-      $downloadManagerUiThresholdBytes: '%app.download_manager_ui_threshold_bytes%'
+      $publicDownloadInlineMaxBytes: '%app.public_download_inline_max_bytes%'
 
   App\Service\Share\PublicSharePasswordVault:
     arguments:
@@ -228,12 +226,6 @@ services:
   App\Service\Share\PublicSharePasswordRateLimiterService:
     arguments:
       $cache: '@cache.app'
-
-  App\Service\Share\PublicFolderZipService:
-    arguments:
-      $maxTotalBytes: '%app.public_folder_zip_max_total_bytes%'
-      $maxFileCount: '%app.public_folder_zip_max_file_count%'
-      $maxBuildSeconds: '%app.public_folder_zip_max_build_seconds%'
 
   App\Service\File\ZipExtractService:
     arguments:

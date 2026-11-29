@@ -443,15 +443,20 @@ files:
     nav_label: 'Centre des operations'
     nav_aria: 'Centre des operations'
     empty: 'Aucune operation en cours'
+    empty_active_with_history: 'Aucune operation en cours ; consultez l''historique ci-dessous.'
+    empty_history: 'Aucune operation terminee recemment'
+    section_active: 'En cours'
+    section_history: Historique
     resume: Reprendre
+    retry: Réessayer
+    view: Voir
     reduce: Reduire
     stay: 'Rester ici'
-    hide: Masquer
     cancel: 'Annuler l''operation'
     purge_all: 'Tout arreter et tout supprimer'
     purge_all_abort: Annuler
     purge_all_confirm_title: 'Arreter toutes les operations ?'
-    purge_all_confirm_body: 'Les operations en cours, bloquees ou echouees seront arretees et retirees du centre. Les telechargements deja demarres dans le navigateur ne peuvent pas etre stoppes ici.'
+    purge_all_confirm_body: 'Les operations en cours, bloquees ou echouees seront arretees et retirees du centre. Les lignes deja classees en historique (terminees) ne sont pas supprimees par cette action.'
     purge_all_done: 'Operations arretees et retirees du centre.'
     close_aria: 'Fermer la fenetre d''operation'
     dismiss_title: 'Operation en cours'
@@ -461,30 +466,21 @@ files:
     toast_failed: 'Operation echouee : %name%'
     tab_warning: 'L''envoi reseau s''arrete si vous fermez l''onglet ; le chiffrement deja lance continue sur le serveur.'
     types:
+      chunk_upload: Envoi
+      file_encrypt: Chiffrement
       upload_encrypt: Chiffrement
       zip_extract: Extraction
       archive_prepare: Archive
-      download_file: Telechargement
-      download_archive: 'Telechargement archive'
     phase:
       upload: Envoi
       encrypt: 'Chiffrement…'
       extract: 'Extraction…'
       archive: 'Preparation de l''archive…'
-      download: Telechargement
     status:
       browser: Navigateur
-    download:
-      start: Telecharger
-      hint: 'Le fichier sera enregistre par le navigateur. La reprise HTTP (Range) reste disponible via le lien si le transfert est interrompu.'
-      handed: 'Enregistre par le navigateur — reprenez via le lien si besoin. Annulez depuis la fenetre de telechargements du navigateur.'
-      copy_link: 'Copier le lien reprisable'
-      copy_ok: 'Lien copie dans le presse-papiers.'
-      copy_fail: 'Impossible de copier le lien.'
-      grant_fail: 'Le telechargement n''a pas pu demarrer. Reessayez.'
-      hide: Masquer
-      native_cancel_hint: 'Annulez depuis la fenetre de telechargements du navigateur.'
-      progress_aria: 'Telechargement pris en charge par le navigateur'
+      done: Terminee
+      failed: Echouee
+      cancelled: Annulee
   download_prepare:
     page_title: 'Preparation du telechargement'
     modal:
@@ -790,6 +786,9 @@ files:
     target_owner_ambiguous: 'Plusieurs utilisateurs correspondent a ce pseudo. Choisissez une suggestion ou precisez.'
     target_owner_not_found: 'Aucun utilisateur actif avec ce pseudo exact ne correspond a cette saisie.'
     upload_invalid: 'Envoi echoue ou fichier illisible.'
+    encrypt_retry_unavailable: 'Rechiffrement impossible : le delai de 24 h est depasse ou le fichier n''est plus sur le serveur.'
+    upload_cancelled: 'Envoi annule.'
+    upload_cancel_failed: 'Impossible d''annuler l''envoi en cours.'
     upload_too_large: 'Fichier trop volumineux.'
     upload_chunk_too_large: 'Morceau d''envoi trop volumineux pour la configuration PHP du serveur (augmentez upload_max_filesize et post_max_size).'
     quota_exceeded: 'Quota de stockage atteint pour cet utilisateur.'

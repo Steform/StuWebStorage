@@ -12,6 +12,8 @@ class FileEncryptionService
 {
     private const CIPHER = 'aes-256-cbc';
 
+    private ?V2SegmentIndexService $segmentIndexService = null;
+
     /** @brief Magic bytes for on-disk format v2 (segmented CBC, binary). */
     private const STORAGE_MAGIC_V2 = 'CVF2';
 
@@ -178,6 +180,13 @@ class FileEncryptionService
             fclose($in);
             $this->throwStorageOpenFailed($outputEncryptedPath);
         }
+        // fopen(..., 'ab') reports ftell() from 0 until the handle is seeked.
+        // Segment offsets must stay absolute across ticks, or the sidecar is rejected.
+        if ($headerWritten && fseek($out, 0, SEEK_END) !== 0) {
+            fclose($in);
+            fclose($out);
+            throw new RuntimeException('file.encryption.storage_failed');
+        }
 
         $budget = max(self::PLAIN_CHUNK_BYTES, $maxPlainBytesThisTick);
         $processed = 0;
@@ -224,10 +233,10 @@ class FileEncryptionService
             fclose($out);
         }
 
-        // After each written segment we append ftell() (= start of the next segment / EOF).
-        // Persist only completed segment starts (drop the trailing caret) between ticks.
+        // After each written segment ftell() is the next segment start, or EOF on the last one.
+        // Keep that caret between ticks. Drop it only when the plaintext is fully written.
         $indexOffsets = $cipherOffsets;
-        if ($processed > 0 && \count($indexOffsets) > 0) {
+        if ($plainDone >= $plainTotal && $processed > 0 && \count($indexOffsets) > 0) {
             array_pop($indexOffsets);
         }
 
@@ -462,58 +471,6 @@ class FileEncryptionService
     }
 
     /**
-     * @brief Stream decrypted plaintext bytes to stdout (download handlers).
-     * @param string $storagePath Encrypted file path.
-     * @return void
-     * @date 2026-05-03
-     * @author Stephane H.
-     */
-    public function streamDecryptStorageToStdout(string $storagePath): void
-    {
-        $out = fopen('php://output', 'wb');
-        if ($out === false) {
-            throw new RuntimeException('file.encryption.output_failed');
-        }
-        try {
-            $this->streamDecryptStorageToHandle($storagePath, $out);
-        } finally {
-            fclose($out);
-        }
-    }
-
-    /**
-     * @brief Stream a plaintext byte range from v2 storage to stdout.
-     * @param string $storagePath Encrypted file path.
-     * @param int $plainStart Inclusive plaintext start offset.
-     * @param int $plainLength Number of plaintext bytes to emit.
-     * @return void
-     * @date 2026-06-26
-     * @author Stephane H.
-     */
-    public function streamDecryptStorageRangeToStdout(string $storagePath, int $plainStart, int $plainLength): void
-    {
-        $out = fopen('php://output', 'wb');
-        if ($out === false) {
-            throw new RuntimeException('file.encryption.output_failed');
-        }
-        try {
-            $this->streamDecryptStorageRangeToHandle($storagePath, $plainStart, $plainLength, $out);
-        } finally {
-            fclose($out);
-        }
-    }
-
-    /**
-     * @brief Copy a plaintext byte range from storage into a binary handle (v2 only).
-     * @param string $storagePath Encrypted file path.
-     * @param int $plainStart Inclusive plaintext start offset.
-     * @param int $plainLength Number of plaintext bytes to write.
-     * @param resource $target Writable binary stream.
-     * @return int Bytes written.
-     * @date 2026-06-26
-     * @author Stephane H.
-     */
-    /**
      * @brief Continue decrypting v2 storage from a stored cipher file offset (incremental jobs).
      * @param string $storagePath Encrypted file path.
      * @param int $cipherOffset Absolute read offset in the cipher file (use V2_CIPHER_BODY_START_OFFSET for first tick).
@@ -600,6 +557,16 @@ class FileEncryptionService
         }
     }
 
+    /**
+     * @brief Copy a plaintext byte range from storage into a binary handle (v2 only).
+     * @param string $storagePath Encrypted file path.
+     * @param int $plainStart Inclusive plaintext start offset.
+     * @param int $plainLength Number of plaintext bytes to write.
+     * @param resource $target Writable binary stream.
+     * @return int Bytes written.
+     * @date 2026-06-26
+     * @author Stephane H.
+     */
     public function streamDecryptStorageRangeToHandle(string $storagePath, int $plainStart, int $plainLength, $target): int
     {
         if ($storagePath === '' || !is_readable($storagePath)) {
@@ -680,6 +647,10 @@ class FileEncryptionService
         try {
             $cipherOffset = $index->resolveCipherOffset($plainStart);
             if (fseek($fh, $cipherOffset) !== 0) {
+                throw new RuntimeException('file.encryption.storage_unreadable');
+            }
+            $position = ftell($fh);
+            if ($position !== $cipherOffset) {
                 throw new RuntimeException('file.encryption.storage_unreadable');
             }
 
@@ -838,6 +809,7 @@ class FileEncryptionService
         $segmentPlainStart = 0;
 
         while ($segmentPlainStart < $plainTotal && !feof($fh)) {
+            $this->throwIfClientAborted();
             $segmentPlainLen = (int) min(self::PLAIN_CHUNK_BYTES, $plainTotal - $segmentPlainStart);
             $segmentPlainEnd = $segmentPlainStart + $segmentPlainLen - 1;
             $overlaps = $segmentPlainStart <= $plainEnd && $segmentPlainEnd >= $plainStart;
@@ -863,8 +835,7 @@ class FileEncryptionService
                 $sliceEnd = min(strlen($plainChunk) - 1, $plainEnd - $segmentPlainStart);
                 if ($sliceEnd >= $sliceStart) {
                     $slice = substr($plainChunk, $sliceStart, $sliceEnd - $sliceStart + 1);
-                    fwrite($target, $slice);
-                    $written += strlen($slice);
+                    $written += $this->writePlainOrAbort($target, $slice);
                 }
             }
 
@@ -899,6 +870,7 @@ class FileEncryptionService
         $segmentPlainStart = (int) (floor($plainStart / $plainChunkBytes) * $plainChunkBytes);
 
         while ($segmentPlainStart < $plainTotal && !feof($fh)) {
+            $this->throwIfClientAborted();
             $segmentPlainLen = (int) min($plainChunkBytes, $plainTotal - $segmentPlainStart);
             $segmentPlainEnd = $segmentPlainStart + $segmentPlainLen - 1;
             $overlaps = $segmentPlainStart <= $plainEnd && $segmentPlainEnd >= $plainStart;
@@ -924,8 +896,7 @@ class FileEncryptionService
                 $sliceEnd = min(strlen($plainChunk) - 1, $plainEnd - $segmentPlainStart);
                 if ($sliceEnd >= $sliceStart) {
                     $slice = substr($plainChunk, $sliceStart, $sliceEnd - $sliceStart + 1);
-                    fwrite($target, $slice);
-                    $written += strlen($slice);
+                    $written += $this->writePlainOrAbort($target, $slice);
                 }
             }
 
@@ -947,22 +918,33 @@ class FileEncryptionService
      * @date 2026-07-07
      * @author Stephane H.
      */
+    /**
+     * @brief Write the segment index through the single validated sidecar writer.
+     * @param string $outputEncryptedPath Cipher path.
+     * @param int $plainTotal Plaintext size.
+     * @param list<int> $cipherOffsets Segment start offsets.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
     private function writeV2SegmentIndexSidecar(string $outputEncryptedPath, int $plainTotal, array $cipherOffsets): void
     {
-        $payload = [
-            'version' => V2SegmentIndexService::INDEX_VERSION,
-            'plain_chunk_bytes' => self::PLAIN_CHUNK_BYTES,
-            'plain_total' => $plainTotal,
-            'cipher_offsets' => array_values($cipherOffsets),
-        ];
+        $this->segmentIndexService()->saveIndex($outputEncryptedPath, $plainTotal, $cipherOffsets);
+    }
 
-        $target = $outputEncryptedPath.V2SegmentIndexService::INDEX_EXTENSION;
-        $tmp = $target.'.tmp';
-        file_put_contents($tmp, json_encode($payload, JSON_THROW_ON_ERROR));
-        if (!rename($tmp, $target)) {
-            @unlink($tmp);
-            throw new RuntimeException('file.encryption.index_write_failed');
+    /**
+     * @brief Sidecar writer bound to this encryption service.
+     * @return V2SegmentIndexService
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function segmentIndexService(): V2SegmentIndexService
+    {
+        if (!$this->segmentIndexService instanceof V2SegmentIndexService) {
+            $this->segmentIndexService = new V2SegmentIndexService($this);
         }
+
+        return $this->segmentIndexService;
     }
 
     /**
@@ -1042,6 +1024,7 @@ class FileEncryptionService
 
         $written = 0;
         while (!feof($fh) && $written < $maxPlainBytes) {
+            $this->throwIfClientAborted();
             $segment = $this->readV2CipherSegment($fh);
             if ($segment === null) {
                 break;
@@ -1058,7 +1041,7 @@ class FileEncryptionService
                 break;
             }
 
-            fwrite($target, $plainChunk);
+            $this->writePlainOrAbort($target, $plainChunk);
             $written = $nextWritten;
         }
 
@@ -1067,6 +1050,46 @@ class FileEncryptionService
         }
 
         return $written;
+    }
+
+    /**
+     * @brief Stop a CVF2 loop when the client has gone or the output stream rejects bytes.
+     * @return void
+     * @throws RuntimeException When the client aborted (`download.client_aborted`).
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function throwIfClientAborted(): void
+    {
+        if (connection_aborted()) {
+            throw new RuntimeException('download.client_aborted');
+        }
+    }
+
+    /**
+     * @brief Write plaintext in small pieces and stop as soon as the client or the sink gives up.
+     * @param resource $target Writable binary stream.
+     * @param string $plain Plaintext slice of at most one CVF2 segment.
+     * @return int Bytes accepted by the target.
+     * @throws RuntimeException When the client aborted (`download.client_aborted`).
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function writePlainOrAbort($target, string $plain): int
+    {
+        $offset = 0;
+        $total = strlen($plain);
+        while ($offset < $total) {
+            $this->throwIfClientAborted();
+            $piece = substr($plain, $offset, 65536);
+            $accepted = fwrite($target, $piece);
+            if ($accepted === false || $accepted < 1) {
+                throw new RuntimeException('download.client_aborted');
+            }
+            $offset += $accepted;
+        }
+
+        return $total;
     }
 
     /**

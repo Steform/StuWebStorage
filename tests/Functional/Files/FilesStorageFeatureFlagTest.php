@@ -15,6 +15,14 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class FilesStorageFeatureFlagTest extends WebTestCase
 {
+    protected function tearDown(): void
+    {
+        $_ENV['APP_FILES_STORAGE_ENABLED'] = '1';
+        $_SERVER['APP_FILES_STORAGE_ENABLED'] = '1';
+        putenv('APP_FILES_STORAGE_ENABLED=1');
+        static::ensureKernelShutdown();
+        parent::tearDown();
+    }
     /**
      * @brief Resolve project root directory.
      *

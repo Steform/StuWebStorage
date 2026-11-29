@@ -5,15 +5,18 @@ namespace App\Tests\Functional\Share;
 use App\Controller\PublicDownloadController;
 use App\Entity\PublicDownloadChallenge;
 use App\Entity\SharedFile;
+use App\Repository\DownloadArchiveRepository;
+use App\Repository\FolderRepository;
 use App\Repository\SharedFileRepository;
-use App\Service\Audit\DownloadAuditService;
-use App\Service\Audit\DownloadDiagnosticLogger;
-use App\Service\File\EncryptedStreamDeliveryService;
+use App\Service\Download\DownloadArchiveService;
+use App\Service\Download\DownloadGrantService;
+use App\Service\Download\EncryptedRangeReader;
 use App\Service\File\FileEncryptionService;
+use App\Service\File\V2SegmentIndexService;
+use App\Service\Infrastructure\DatabaseConnectionGuardian;
 use App\Service\Share\FolderTreeService;
 use App\Service\Share\FolderZipService;
 use App\Service\Share\PublicDownloadTotpService;
-use App\Service\Share\PublicFolderZipService;
 use App\Service\Share\PublicLandingAccessService;
 use App\Service\Share\PublicSharePasswordCredentialService;
 use App\Service\Share\PublicSharePasswordRateLimiterService;
@@ -21,7 +24,10 @@ use App\Service\Share\PublicSharePreAuthTokenService;
 use DateInterval;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use ReflectionProperty;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\HttpFoundation\Request;
@@ -33,20 +39,23 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 class PublicDownloadTotpTest extends TestCase
 {
     /**
-     * @brief Real PublicFolderZipService with mocked collaborators (class is final; cannot be doubled).
-     * @return PublicFolderZipService
-     * @date 2026-05-02
+     * @brief Real archive service so the controller constructor stays wired without a ZIP builder.
+     * @param FileEncryptionService $files Encryption collaborator.
+     * @return DownloadArchiveService
+     * @date 2026-11-27
      * @author Stephane H.
      */
-    private function makePublicFolderZipService(): PublicFolderZipService
+    private function makeDownloadArchiveService(FileEncryptionService $files): DownloadArchiveService
     {
-        return new PublicFolderZipService(
-            $this->createMock(FolderTreeService::class),
+        return new DownloadArchiveService(
+            $this->createMock(DownloadArchiveRepository::class),
             $this->createMock(SharedFileRepository::class),
-            $this->createMock(FolderZipService::class),
-            104857600,
-            500,
-            120
+            $this->createMock(FolderRepository::class),
+            $this->createMock(FolderTreeService::class),
+            new FolderZipService(),
+            $files,
+            $this->createMock(EntityManagerInterface::class),
+            new DatabaseConnectionGuardian($this->createMock(ManagerRegistry::class), new NullLogger()),
         );
     }
 
@@ -58,29 +67,26 @@ class PublicDownloadTotpTest extends TestCase
      */
     private function makeController(
         PublicDownloadTotpService $totp,
-        DownloadAuditService $audit,
         SharedFileRepository $repo,
         FileEncryptionService $files,
     ): PublicDownloadController {
         return new PublicDownloadController(
             $totp,
-            $audit,
             $repo,
-            $this->createMock(\App\Repository\FolderRepository::class),
+            $this->createMock(FolderRepository::class),
             $files,
-            $this->makePublicFolderZipService(),
+            $this->makeDownloadArchiveService($files),
+            $this->createMock(DownloadArchiveRepository::class),
             new PublicLandingAccessService(),
             new PublicSharePreAuthTokenService('phpunit-preauth-secret', 900),
             new PublicSharePasswordCredentialService($this->createMock(UserPasswordHasherInterface::class)),
             new PublicSharePasswordRateLimiterService(new ArrayAdapter()),
             new ArrayAdapter(),
             $this->createMock(TranslatorInterface::class),
-            $this->createMock(DownloadDiagnosticLogger::class),
-            new EncryptedStreamDeliveryService($files),
+            new DownloadGrantService('phpunit-grant-secret', 3600),
+            new EncryptedRangeReader($files, new V2SegmentIndexService($files)),
             3145728,
             7200,
-            209715200,
-            209715200,
         );
     }
 
@@ -105,12 +111,9 @@ class PublicDownloadTotpTest extends TestCase
         $totpService->method('findChallengeById')->willReturn($challenge);
         $sharedFileRepository = $this->createMock(SharedFileRepository::class);
         $sharedFileRepository->method('findOneByPublicToken')->willReturn(new SharedFile(1, __FILE__, 'public', 'token-1'));
-        $downloadAuditService = $this->createMock(DownloadAuditService::class);
-        $downloadAuditService->expects(self::once())->method('createDenied');
 
         $controller = $this->makeController(
             $totpService,
-            $downloadAuditService,
             $sharedFileRepository,
             $this->createMock(FileEncryptionService::class)
         );
@@ -142,7 +145,6 @@ class PublicDownloadTotpTest extends TestCase
     {
         $controller = $this->makeController(
             $this->createMock(PublicDownloadTotpService::class),
-            $this->createMock(DownloadAuditService::class),
             $this->createMock(SharedFileRepository::class),
             $this->createMock(FileEncryptionService::class)
         );
@@ -167,7 +169,6 @@ class PublicDownloadTotpTest extends TestCase
 
         $controller = $this->makeController(
             $totpService,
-            $this->createMock(DownloadAuditService::class),
             $sharedFileRepository,
             $this->createMock(FileEncryptionService::class)
         );
@@ -205,12 +206,9 @@ class PublicDownloadTotpTest extends TestCase
         $sharedFileRepository->method('findOneByPublicToken')->willReturn(new SharedFile(1, __FILE__, 'public', 'token-1'));
         $fileEncryptionService = $this->createMock(FileEncryptionService::class);
         $fileEncryptionService->method('decryptFromStorage')->willReturn('decrypted-content');
-        $downloadAuditService = $this->createMock(DownloadAuditService::class);
-        $downloadAuditService->expects(self::once())->method('create');
 
         $controller = $this->makeController(
             $totpService,
-            $downloadAuditService,
             $sharedFileRepository,
             $fileEncryptionService
         );
@@ -226,5 +224,59 @@ class PublicDownloadTotpTest extends TestCase
         self::assertArrayHasKey('downloadKey', $data);
         self::assertArrayHasKey('fileName', $data);
         self::assertArrayHasKey('contentBase64', $data);
+        self::assertArrayNotHasKey('useNative', $data);
+        self::assertArrayNotHasKey('useManager', $data);
+    }
+
+    /**
+     * @brief A payload above the inline cap is never returned as base64.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function testLargeFileOmitsInlineBase64(): void
+    {
+        $totpService = $this->createMock(PublicDownloadTotpService::class);
+        $challenge = new PublicDownloadChallenge(
+            'token-large',
+            'friend@example.com',
+            '123456',
+            (new DateTimeImmutable())->add(new DateInterval('PT10M'))
+        );
+        $idProp = new ReflectionProperty($challenge, 'id');
+        $idProp->setAccessible(true);
+        $idProp->setValue($challenge, 2);
+        $totpService->method('findChallengeById')->willReturn($challenge);
+        $totpService->method('verifyChallenge')->willReturn(true);
+        $sharedFileRepository = $this->createMock(SharedFileRepository::class);
+        $sharedFileRepository->method('findOneByPublicToken')->willReturn(new SharedFile(
+            1,
+            __FILE__,
+            'public',
+            'token-large',
+            'clip.bin',
+            3145729,
+        ));
+        $fileEncryptionService = $this->createMock(FileEncryptionService::class);
+        $fileEncryptionService->expects(self::never())->method('decryptFromStorage');
+
+        $controller = $this->makeController(
+            $totpService,
+            $sharedFileRepository,
+            $fileEncryptionService
+        );
+
+        $response = $controller->verifyChallenge(new Request(content: json_encode([
+            'challengeId' => 2,
+            'inputCode' => '123456',
+        ], JSON_THROW_ON_ERROR)));
+
+        self::assertSame(200, $response->getStatusCode());
+        $data = json_decode($response->getContent(), true);
+        self::assertIsArray($data);
+        self::assertArrayNotHasKey('contentBase64', $data);
+        self::assertTrue($data['inlinePayloadOmitted'] ?? false);
+        self::assertSame(3145729, $data['bytes'] ?? null);
+        self::assertStringContainsString('/dl/file/', (string) ($data['downloadUrl'] ?? ''));
     }
 }

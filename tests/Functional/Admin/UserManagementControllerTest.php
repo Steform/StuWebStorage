@@ -7,6 +7,7 @@ use App\Entity\User;
 use App\Service\Admin\RoleGovernanceService;
 use App\Service\Admin\TrustedDeviceAdminService;
 use App\Service\Admin\UserManagementService;
+use App\Service\Auth\UserInvitationService;
 use App\Service\File\UserStorageQuotaService;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -35,13 +36,12 @@ class UserManagementControllerTest extends TestCase
         $trustedDeviceAdminService = $this->createMock(TrustedDeviceAdminService::class);
         $security = $this->createMock(Security::class);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
-        $controller = new UserController(
+        $controller = $this->buildUserController(
             $userManagementService,
             $roleGovernanceService,
             $trustedDeviceAdminService,
             $security,
             $csrfTokenManager,
-            $this->createQuotaService(),
         );
         $twig = new Environment(new ArrayLoader([
             'admin/users/index.html.twig' => '{{ users|length }}',
@@ -82,13 +82,12 @@ class UserManagementControllerTest extends TestCase
             ->method('isTokenValid')
             ->with(self::isInstanceOf(CsrfToken::class))
             ->willReturn(true);
-        $controller = new UserController(
+        $controller = $this->buildUserController(
             $userManagementService,
             $roleGovernanceService,
             $trustedDeviceAdminService,
             $security,
             $csrfTokenManager,
-            $this->createQuotaService(),
         );
 
         $response = $controller->delete(Request::create('/admin/users/20/delete', 'POST', [
@@ -124,13 +123,12 @@ class UserManagementControllerTest extends TestCase
         $security->method('getUser')->willReturn($actorUser);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $csrfTokenManager->method('isTokenValid')->willReturn(false);
-        $controller = new UserController(
+        $controller = $this->buildUserController(
             $userManagementService,
             $roleGovernanceService,
             $trustedDeviceAdminService,
             $security,
             $csrfTokenManager,
-            $this->createQuotaService(),
         );
 
         $response = $controller->delete(Request::create('/admin/users/20/delete', 'POST', ['_csrf_token' => 'invalid-token']), 20);
@@ -162,13 +160,12 @@ class UserManagementControllerTest extends TestCase
         $security->method('getUser')->willReturn($actorUser);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $csrfTokenManager->method('isTokenValid')->willReturn(true);
-        $controller = new UserController(
+        $controller = $this->buildUserController(
             $userManagementService,
             $roleGovernanceService,
             $trustedDeviceAdminService,
             $security,
             $csrfTokenManager,
-            $this->createQuotaService(),
         );
 
         $response = $controller->delete(Request::create('/admin/users/20/delete', 'POST', [
@@ -193,6 +190,31 @@ class UserManagementControllerTest extends TestCase
             $this->createMock(\App\Repository\SharedFileRepository::class),
             $this->createMock(\App\Repository\UserRepository::class),
             0,
+        );
+    }
+
+    /**
+     * @brief Build UserController with invitation service double for PHPUnit.
+     * @return UserController
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function buildUserController(
+        UserManagementService $userManagementService,
+        RoleGovernanceService $roleGovernanceService,
+        TrustedDeviceAdminService $trustedDeviceAdminService,
+        Security $security,
+        CsrfTokenManagerInterface $csrfTokenManager,
+    ): UserController {
+        return new UserController(
+            $userManagementService,
+            $roleGovernanceService,
+            $trustedDeviceAdminService,
+            $security,
+            $csrfTokenManager,
+            $this->createQuotaService(),
+            $this->createMock(UserInvitationService::class),
+            ['fr', 'en'],
         );
     }
 

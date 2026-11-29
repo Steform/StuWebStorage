@@ -2,29 +2,27 @@
 
 namespace App\Controller;
 
+use App\Entity\DownloadArchive;
 use App\Entity\Folder;
 use App\Entity\SharedFile;
+use App\Repository\DownloadArchiveRepository;
 use App\Repository\FolderRepository;
 use App\Repository\SharedFileRepository;
-use App\Service\Audit\DownloadAuditService;
-use App\Service\Audit\DownloadDiagnosticLogger;
+use App\Service\Download\DownloadArchiveService;
 use App\Service\Download\DownloadGrantService;
 use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
-use App\Service\Download\RangeStreamResponder;
-use App\Service\File\EncryptedStreamDeliveryService;
 use App\Service\File\FileEncryptionService;
 use App\Service\Share\PublicDownloadTotpService;
-use App\Service\Share\PublicFolderZipService;
 use App\Service\Share\PublicLandingAccessService;
 use App\Service\Share\PublicSharePasswordCredentialService;
 use App\Service\Share\PublicSharePasswordRateLimiterService;
 use App\Service\Share\PublicSharePreAuthTokenService;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -42,26 +40,21 @@ class PublicDownloadController
 
     public function __construct(
         private readonly PublicDownloadTotpService $publicDownloadTotpService,
-        private readonly DownloadAuditService $downloadAuditService,
         private readonly SharedFileRepository $sharedFileRepository,
         private readonly FolderRepository $folderRepository,
         private readonly FileEncryptionService $fileEncryptionService,
-        private readonly PublicFolderZipService $publicFolderZipService,
+        private readonly DownloadArchiveService $downloadArchiveService,
+        private readonly DownloadArchiveRepository $downloadArchiveRepository,
         private readonly PublicLandingAccessService $publicLandingAccessService,
         private readonly PublicSharePreAuthTokenService $publicSharePreAuthTokenService,
         private readonly PublicSharePasswordCredentialService $publicSharePasswordCredentialService,
         private readonly PublicSharePasswordRateLimiterService $publicSharePasswordRateLimiterService,
         private readonly CacheItemPoolInterface $publicDownloadTicketCache,
         private readonly TranslatorInterface $translator,
-        private readonly DownloadDiagnosticLogger $downloadDiagnosticLogger,
-        private readonly EncryptedStreamDeliveryService $encryptedStreamDeliveryService,
         private readonly DownloadGrantService $downloadGrantService,
         private readonly EncryptedRangeReader $encryptedRangeReader,
-        private readonly RangeStreamResponder $rangeStreamResponder,
         private readonly int $publicDownloadInlineMaxBytes = 3145728,
         private readonly int $publicDownloadTicketTtlSeconds = 7200,
-        private readonly int $downloadDirectMaxBytes = 209715200,
-        private readonly int $downloadManagerUiThresholdBytes = 209715200,
     ) {
     }
 
@@ -157,14 +150,11 @@ class PublicDownloadController
             }
         }
 
-        $ip = (string) ($request->getClientIp() ?? '0.0.0.0');
         $resourceToken = $formatCode !== '' ? $token.':'.$formatCode : $token;
 
         if ($this->isPasswordGateActive($sharedFile, $folder)) {
             $totpOk = $this->publicDownloadTotpService->verifyTotpCodeOnly($challenge, $inputCode);
             if (!$totpOk) {
-                $this->downloadAuditService->createDenied($challenge->getEmail(), $ip, $resourceToken);
-
                 return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.totp_required'], 401);
             }
 
@@ -181,22 +171,18 @@ class PublicDownloadController
 
         $verified = $this->publicDownloadTotpService->verifyChallenge($challenge, $inputCode);
         if (!$verified) {
-            $this->downloadAuditService->createDenied($challenge->getEmail(), $ip, $resourceToken);
-
             return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.totp_required'], 401);
         }
 
         if ($sharedFile instanceof SharedFile) {
-            return $this->issueAuthorizedFileDownloadJson($sharedFile, $challenge, $challengeId, $token, $resourceToken, $ip);
+            return $this->issueAuthorizedFileDownloadJson($sharedFile, $challenge, $challengeId, $token, $resourceToken);
         }
 
         if (!$folder instanceof Folder) {
-            $this->downloadAuditService->createDenied($challenge->getEmail(), $ip, $resourceToken);
-
             return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.resource_not_found'], 404);
         }
 
-        return $this->issueAuthorizedFolderDownloadJson($folder, $challenge, $challengeId, $token, $ip);
+        return $this->issueAuthorizedFolderDownloadJson($folder, $challenge, $challengeId, $token);
     }
 
     /**
@@ -269,14 +255,14 @@ class PublicDownloadController
         $resourceToken = $formatCode !== '' ? $token.':'.$formatCode : $token;
 
         if ($sharedFile instanceof SharedFile) {
-            return $this->issueAuthorizedFileDownloadJson($sharedFile, $challenge, $challengeId, $token, $resourceToken, $ip);
+            return $this->issueAuthorizedFileDownloadJson($sharedFile, $challenge, $challengeId, $token, $resourceToken);
         }
 
         if (!$folder instanceof Folder) {
             return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.resource_not_found'], 404);
         }
 
-        return $this->issueAuthorizedFolderDownloadJson($folder, $challenge, $challengeId, $token, $ip);
+        return $this->issueAuthorizedFolderDownloadJson($folder, $challenge, $challengeId, $token);
     }
 
     /**
@@ -325,8 +311,7 @@ class PublicDownloadController
      * @param \App\Entity\PublicDownloadChallenge $challenge Verified challenge.
      * @param int $challengeId Fallback challenge id from request.
      * @param string $token Public token.
-     * @param string $resourceToken Audit token (may include format suffix).
-     * @param string $ip Client IP.
+     * @param string $resourceToken Public token (may include format suffix).
      * @return JsonResponse
      * @date 2026-05-04
      * @author Stephane H.
@@ -337,21 +322,14 @@ class PublicDownloadController
         int $challengeId,
         string $token,
         string $resourceToken,
-        string $ip,
     ): JsonResponse {
         if (!$sharedFile->isPublicShareActive()) {
-            $this->downloadAuditService->createDenied($challenge->getEmail(), $ip, $resourceToken);
-
             return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.resource_not_found'], 404);
         }
         $storagePath = $sharedFile->getStoragePath();
         if ($storagePath === '' || !is_readable($storagePath)) {
-            $this->downloadAuditService->createDenied($challenge->getEmail(), $ip, $resourceToken);
-
             return new JsonResponse(['status' => 'error', 'message' => 'download.resource.unreadable'], 500);
         }
-
-        $this->downloadAuditService->create($challenge->getEmail(), $ip, $resourceToken);
 
         $storageChallengeId = $challenge->getId() !== null && $challenge->getId() > 0
             ? (int) $challenge->getId() : $challengeId;
@@ -378,7 +356,6 @@ class PublicDownloadController
         $item->expiresAfter($this->publicDownloadTicketTtlSeconds);
         $this->publicDownloadTicketCache->save($item);
 
-        $useNative = $byteLen > $this->downloadManagerUiThresholdBytes;
         $body = [
             'status' => 'ok',
             'message' => 'download.authorized',
@@ -389,8 +366,6 @@ class PublicDownloadController
             'downloadKey' => $downloadKey,
             'download_grant' => $grant,
             'prepareRequired' => false,
-            'useManager' => false,
-            'useNative' => $useNative,
             'downloadUrl' => '/dl/file/'.$fileId.'?g='.rawurlencode($grant),
         ];
 
@@ -398,8 +373,6 @@ class PublicDownloadController
             try {
                 $decryptedContent = $this->fileEncryptionService->decryptFromStorage($storagePath);
             } catch (\RuntimeException) {
-                $this->downloadAuditService->createDenied($challenge->getEmail(), $ip, $resourceToken);
-
                 return new JsonResponse(['status' => 'error', 'message' => 'download.resource.unreadable'], 500);
             }
             $body['mimeType'] = $this->detectMimeType($decryptedContent, $sharedFile);
@@ -413,14 +386,13 @@ class PublicDownloadController
     }
 
     /**
-     * @brief Issue JSON payload and ticket after full authorization for a folder ZIP.
+     * @brief Issue a virtual public-folder archive and a grant after authorization.
      * @param Folder $folder Public folder.
      * @param \App\Entity\PublicDownloadChallenge $challenge Verified challenge.
      * @param int $challengeId Fallback challenge id.
      * @param string $token Public token.
-     * @param string $ip Client IP.
      * @return JsonResponse
-     * @date 2026-05-04
+     * @date 2026-11-27
      * @author Stephane H.
      */
     private function issueAuthorizedFolderDownloadJson(
@@ -428,37 +400,18 @@ class PublicDownloadController
         \App\Entity\PublicDownloadChallenge $challenge,
         int $challengeId,
         string $token,
-        string $ip,
     ): JsonResponse {
-        $folderAuditToken = 'folder_zip:'.$token;
-        $this->downloadAuditService->create($challenge->getEmail(), $ip, $folderAuditToken);
-
-        $downloadKey = bin2hex(random_bytes(32));
-        $cacheKey = $this->ticketCacheKey($downloadKey);
-        $item = $this->publicDownloadTicketCache->getItem($cacheKey);
         $storageChallengeId = $challenge->getId() !== null && $challenge->getId() > 0
             ? (int) $challenge->getId() : $challengeId;
-        $item->set([
-            'challengeId' => $storageChallengeId,
-            'publicToken' => $token,
-            'resourceKind' => self::RESOURCE_KIND_FOLDER,
-        ]);
-        $item->expiresAfter($this->publicDownloadTicketTtlSeconds);
-        $this->publicDownloadTicketCache->save($item);
+        try {
+            $archive = $this->downloadArchiveService->createFromPublicFolder($folder, (string) $storageChallengeId);
+        } catch (\RuntimeException $exception) {
+            return $this->publicArchiveErrorResponse($exception);
+        }
 
-        $zipLabel = preg_replace('/[^a-zA-Z0-9._-]+/', '-', $folder->getName()) ?: 'folder';
-        $zipLabel .= '.zip';
+        $grant = $this->mintPublicArchiveGrant($archive, (string) $storageChallengeId);
 
-        return new JsonResponse([
-            'status' => 'ok',
-            'message' => 'download.authorized',
-            'resourceKind' => self::RESOURCE_KIND_FOLDER,
-            'resourceToken' => $folderAuditToken,
-            'fileName' => $zipLabel,
-            'mimeType' => 'application/zip',
-            'downloadKey' => $downloadKey,
-            'inlinePayloadOmitted' => true,
-        ], 200);
+        return new JsonResponse($this->publicArchivePayload($archive, $grant, $token), 200);
     }
 
     /**
@@ -503,66 +456,30 @@ class PublicDownloadController
         } catch (NotFoundHttpException) {
             return new Response('', Response::HTTP_NOT_FOUND);
         }
-        $ip = (string) ($request->getClientIp() ?? '0.0.0.0');
-        $resourceToken = $publicToken;
         $storagePath = $sharedFile->getStoragePath();
         if ($storagePath === '' || !is_readable($storagePath)) {
-            $this->downloadAuditService->createDenied($challenge->getEmail(), $ip, $resourceToken);
-
             return new Response('', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
-        $downloadId = $this->downloadDiagnosticLogger->newDownloadId();
-        $byteSize = (int) $sharedFile->getByteSize();
-        $hasRange = $request->headers->has('Range');
-        $this->downloadDiagnosticLogger->log($downloadId, $hasRange ? 'stream_range' : 'stream_start', 'ok', [
-            'sharedFileId' => (int) ($sharedFile->getId() ?? 0),
-            'actorType' => 'public',
-            'bytesTotal' => $byteSize,
-        ]);
-
-        $mime = $this->detectMimeTypeFromExtension($sharedFile);
-        $response = $this->encryptedStreamDeliveryService->buildEncryptedStreamResponse(
-            $request,
-            $storagePath,
-            $byteSize,
-            $mime,
-            EncryptedStreamDeliveryService::DISPOSITION_ATTACHMENT,
-            $sharedFile->getOriginalFileName(),
-            true,
-            true,
+        $fileId = (int) ($sharedFile->getId() ?? 0);
+        $resource = new FileDownloadResource($sharedFile, $this->encryptedRangeReader);
+        $grant = $this->downloadGrantService->mint(
+            DownloadGrantService::KIND_PUBLIC_FILE,
+            (string) $fileId,
+            DownloadGrantService::ACTOR_PUBLIC_CHALLENGE,
+            (string) $claimChallengeId,
+            $resource->getStrongEtag(),
         );
+        $this->publicDownloadTicketCache->deleteItem($cacheKey);
 
-        if ($response->getStatusCode() >= 400) {
-            $this->downloadDiagnosticLogger->log($downloadId, 'stream_end', 'error', [
-                'sharedFileId' => (int) ($sharedFile->getId() ?? 0),
-                'actorType' => 'public',
-                'httpStatus' => $response->getStatusCode(),
-            ]);
-
-            return $response;
-        }
-
-        if (!$hasRange && !$request->isMethod('HEAD')) {
-            $this->downloadAuditService->create($challenge->getEmail(), $ip, $resourceToken);
-        }
-
-        $this->downloadDiagnosticLogger->log($downloadId, 'stream_end', 'ok', [
-            'sharedFileId' => (int) ($sharedFile->getId() ?? 0),
-            'actorType' => 'public',
-            'httpStatus' => $response->getStatusCode(),
-            'bytesTotal' => $byteSize,
-            'bytesSent' => (int) ($response->headers->get('Content-Length') ?? $byteSize),
-        ]);
-
-        return $response;
+        return new RedirectResponse('/dl/file/'.$fileId.'?g='.rawurlencode($grant));
     }
 
     /**
-     * @brief Stream a one-time folder ZIP using a key issued by verify.
+     * @brief Create a virtual public folder archive from a legacy ticket and redirect when it is ready.
      * @param Request $request Request carrying query `key`.
      * @return Response
-     * @date 2026-05-02
+     * @date 2026-11-27
      * @author Stephane H.
      */
     #[Route('/download/public/folder', name: 'download_public_folder', methods: ['GET'])]
@@ -601,40 +518,157 @@ class PublicDownloadController
         }
 
         try {
-            $built = $this->publicFolderZipService->buildPublicSubtreeZip($folder->getOwnerUserId(), $folder);
+            $archive = $this->downloadArchiveService->createFromPublicFolder($folder, (string) $claimChallengeId);
         } catch (\RuntimeException $exception) {
             $messageKey = $exception->getMessage();
             $text = $this->translator->trans($messageKey, [], 'messages', $locale);
-            $status = Response::HTTP_BAD_REQUEST;
-            if ($messageKey === 'download.public_folder.zip_limit_bytes' || $messageKey === 'download.public_folder.zip_limit_files') {
-                $status = Response::HTTP_REQUEST_ENTITY_TOO_LARGE;
-            }
+            $status = $messageKey === 'download.public_folder.zip_limit_bytes' || $messageKey === 'download.public_folder.zip_limit_files'
+                ? Response::HTTP_REQUEST_ENTITY_TOO_LARGE
+                : Response::HTTP_BAD_REQUEST;
 
             return new Response($text, $status, [
                 'Content-Type' => 'text/plain; charset=utf-8',
             ]);
         }
 
-        $zipPath = $built['zip_path'];
-        $zipName = $built['zip_name'];
+        if (!$archive->isReady()) {
+            return new JsonResponse([
+                'status' => 'error',
+                'message' => 'files.archive.create_failed',
+                'archiveStatus' => $archive->getStatus(),
+                'token' => $archive->getToken(),
+            ], Response::HTTP_CONFLICT);
+        }
 
-        return new StreamedResponse(function () use ($zipPath): void {
-            $handle = fopen($zipPath, 'rb');
-            if ($handle !== false) {
-                fpassthru($handle);
-                fclose($handle);
+        $grant = $this->mintPublicArchiveGrant($archive, (string) $claimChallengeId);
+
+        return new RedirectResponse('/dl/archive/'.$archive->getToken().'?g='.rawurlencode($grant));
+    }
+
+    /**
+     * @brief Advance CRC preparation for one public virtual archive.
+     * @param Request $request HTTP request carrying the preparation grant.
+     * @param string $token Archive token.
+     * @return JsonResponse
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    #[Route('/download/public/archives/{token}/tick', name: 'download_public_archive_tick', methods: ['POST'], requirements: ['token' => '[a-f0-9]{32}'])]
+    public function tickPublicArchive(Request $request, string $token): JsonResponse
+    {
+        $raw = $this->downloadGrantService->extractRawFromRequest($request);
+        if ($raw === '') {
+            $payload = json_decode($request->getContent(), true);
+            if (is_array($payload)) {
+                $raw = trim((string) ($payload['grant'] ?? ''));
             }
-            if (is_file($zipPath)) {
-                @unlink($zipPath);
-            }
-        }, Response::HTTP_OK, [
-            'Content-Type' => 'application/zip',
-            'Content-Disposition' => HeaderUtils::makeDisposition(
-                HeaderUtils::DISPOSITION_ATTACHMENT,
-                $zipName,
-                'folder.zip'
-            ),
-        ]);
+        }
+        $inspection = $this->downloadGrantService->inspect($raw, DownloadGrantService::KIND_PUBLIC_ARCHIVE, $token);
+        if (!$inspection['ok'] || $inspection['grant'] === null) {
+            return new JsonResponse([
+                'status' => 'error',
+                'message' => $inspection['errorCode'] ?? DownloadGrantService::ERROR_INVALID,
+            ], $inspection['httpStatus'] > 0 ? $inspection['httpStatus'] : Response::HTTP_FORBIDDEN);
+        }
+        $grant = $inspection['grant'];
+        if ($grant['actorType'] !== DownloadGrantService::ACTOR_PUBLIC_CHALLENGE) {
+            return new JsonResponse(['status' => 'error', 'message' => DownloadGrantService::ERROR_INVALID], Response::HTTP_FORBIDDEN);
+        }
+        $challenge = $this->publicDownloadTotpService->findChallengeById((int) $grant['actorId']);
+        if ($challenge === null || !$challenge->isVerified()) {
+            return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.resource_not_found'], Response::HTTP_FORBIDDEN);
+        }
+        $archive = $this->downloadArchiveRepository->findOneByToken($token);
+        if (!$archive instanceof DownloadArchive || $archive->getKind() !== DownloadArchive::KIND_PUBLIC_FOLDER) {
+            return new JsonResponse(['status' => 'error', 'message' => 'download.archive_entry_missing'], Response::HTTP_NOT_FOUND);
+        }
+        if ($archive->getActorType() !== $grant['actorType'] || $archive->getActorId() !== $grant['actorId']) {
+            return new JsonResponse(['status' => 'error', 'message' => DownloadGrantService::ERROR_INVALID], Response::HTTP_FORBIDDEN);
+        }
+        if ($archive->isExpiredAt()) {
+            return new JsonResponse(['status' => 'error', 'message' => 'download.archive_expired'], Response::HTTP_GONE);
+        }
+
+        try {
+            $progress = $this->downloadArchiveService->tickPrepare($archive);
+        } catch (\RuntimeException $exception) {
+            return new JsonResponse(['status' => 'error', 'message' => $exception->getMessage()], Response::HTTP_GONE);
+        }
+
+        $deliveryGrant = $archive->isReady()
+            ? $this->mintPublicArchiveGrant($archive, (string) $grant['actorId'])
+            : $raw;
+        $body = $this->publicArchivePayload($archive, $deliveryGrant, $challenge->getPublicToken());
+        $body['preparedBytes'] = $progress['preparedBytes'];
+        $body['totalBytes'] = $progress['totalBytes'];
+        $body['prepareRequired'] = !$archive->isReady();
+
+        return new JsonResponse($body);
+    }
+
+    /**
+     * @brief Mint a public-archive grant bound to one archive token.
+     * @param DownloadArchive $archive Archive row.
+     * @param string $challengeId Public challenge identifier.
+     * @return string
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function mintPublicArchiveGrant(DownloadArchive $archive, string $challengeId): string
+    {
+        return $this->downloadGrantService->mint(
+            DownloadGrantService::KIND_PUBLIC_ARCHIVE,
+            $archive->getToken(),
+            DownloadGrantService::ACTOR_PUBLIC_CHALLENGE,
+            $challengeId,
+            (string) ($archive->getEtag() ?? ''),
+        );
+    }
+
+    /**
+     * @brief JSON body shared by folder authorization and preparation ticks.
+     * @param DownloadArchive $archive Archive row.
+     * @param string $grant Encoded grant.
+     * @param string $publicToken Public folder token.
+     * @return array<string, mixed>
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function publicArchivePayload(DownloadArchive $archive, string $grant, string $publicToken): array
+    {
+        return [
+            'status' => 'ok',
+            'message' => 'download.authorized',
+            'resourceKind' => self::RESOURCE_KIND_FOLDER,
+            'resourceToken' => 'folder_zip:'.$publicToken,
+            'archiveStatus' => $archive->getStatus(),
+            'token' => $archive->getToken(),
+            'fileName' => $archive->getFileName(),
+            'mimeType' => 'application/zip',
+            'bytes' => $archive->getTotalBytes(),
+            'download_grant' => $grant,
+            'prepareRequired' => !$archive->isReady(),
+            'downloadUrl' => '/dl/archive/'.$archive->getToken().'?g='.rawurlencode($grant),
+            'tickUrl' => '/download/public/archives/'.$archive->getToken().'/tick',
+            'inlinePayloadOmitted' => true,
+        ];
+    }
+
+    /**
+     * @brief Map a public archive creation failure to its HTTP status.
+     * @param \RuntimeException $exception Creation failure.
+     * @return JsonResponse
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function publicArchiveErrorResponse(\RuntimeException $exception): JsonResponse
+    {
+        $messageKey = $exception->getMessage();
+        $status = $messageKey === 'download.public_folder.zip_limit_bytes' || $messageKey === 'download.public_folder.zip_limit_files'
+            ? Response::HTTP_REQUEST_ENTITY_TOO_LARGE
+            : Response::HTTP_BAD_REQUEST;
+
+        return new JsonResponse(['status' => 'error', 'message' => $messageKey], $status);
     }
 
     /**

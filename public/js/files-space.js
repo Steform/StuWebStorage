@@ -461,6 +461,9 @@
             })
             .then(function (sess) {
                 var uploadId = sess.upload_id;
+                if (typeof context.onUploadSessionStarted === 'function') {
+                    context.onUploadSessionStarted(uploadId, file.name || 'upload');
+                }
                 var defaultMax = useFallback ? 1048576 : 2097152;
                 var chunkMax = sess.chunk_size_bytes ? parseInt(sess.chunk_size_bytes, 10) : defaultMax;
                 if (!chunkMax || chunkMax < 1024) {
@@ -1440,12 +1443,14 @@
                 return null;
             }
 
+            var inEncryptPhase = processing && processing.state === 'processing';
+
             return {
                 taskId: taskId,
-                type: 'upload_encrypt',
+                type: inEncryptPhase ? 'file_encrypt' : 'chunk_upload',
                 status: 'running',
                 label: label,
-                phaseKey: processing && processing.state === 'processing'
+                phaseKey: inEncryptPhase
                     ? 'files.ops.phase.encrypt'
                     : 'files.ops.phase.upload',
                 progressKnown: true,
@@ -1453,6 +1458,112 @@
                 modalKey: 'files_upload',
                 percent: 0
             };
+        }
+
+        /**
+         * @brief Paint encryption bytes, bar, and ETA inside the upload modal.
+         * @param {number} done Plain bytes done.
+         * @param {number} total Plain bytes total.
+         * @param {object} task Live encrypt task.
+         * @return {void}
+         * @date 2026-11-27
+         * @author Stephane H.
+         */
+        function paintEncryptProgress(done, total, task) {
+            activeEncryptTaskId = task && task.taskId ? String(task.taskId) : activeEncryptTaskId;
+            if (window.FilesOperations && task) {
+                window.FilesOperations.markRunning(modalEl, task);
+            }
+            if (encryptEta && globalEtaEl) {
+                var snap = encryptEta.update(done, total);
+                if (snap.shouldRefreshUi || done >= total) {
+                    globalEtaEl.textContent = formatEtaSnapshot(snap);
+                }
+            }
+            if (globalBytes) {
+                globalBytes.textContent = fillTemplate(msg('msgMultiGlobalBytes'), {
+                    '%done%': formatFilesSize(done),
+                    '%total%': formatFilesSize(total)
+                });
+            }
+            if (globalBar && globalBarWrap && total > 0) {
+                var pct = Math.min(100, Math.round((done / total) * 100));
+                globalBar.style.width = String(pct) + '%';
+                globalBarWrap.setAttribute('aria-valuenow', String(pct));
+            }
+            if (globalLabel) {
+                var phase = msg('msgProgressProcessing') || '';
+                var name = task && task.label ? String(task.label) : '';
+                globalLabel.textContent = name !== '' && phase !== '' ? (phase + ' — ' + name) : (phase || name);
+            }
+        }
+
+        /**
+         * @brief Show encryption progress and hide the file picker.
+         * @param {object} task Encrypt task payload.
+         * @return {void}
+         * @date 2026-11-27
+         * @author Stephane H.
+         */
+        function showEncryptLiveUi(task) {
+            modalEl.classList.add('files-upload-encrypt-live');
+            modalEl.querySelectorAll('[data-files-upload-compose]').forEach(function (el) {
+                if (!el.classList.contains('d-none')) {
+                    el.setAttribute('data-files-upload-compose-hidden', '1');
+                    el.classList.add('d-none');
+                }
+            });
+            var submit = modalEl.querySelector('[data-files-upload-submit]');
+            if (submit) {
+                submit.classList.add('d-none');
+            }
+            if (queueWrap) {
+                queueWrap.classList.remove('d-none');
+            }
+            if (queueList) {
+                queueList.classList.add('d-none');
+            }
+            var title = document.getElementById('filesUploadModalTitle');
+            var encryptTitle = modalEl.getAttribute('data-title-encrypt') || '';
+            if (title && encryptTitle !== '') {
+                title.textContent = encryptTitle;
+            }
+            if (encryptEta) {
+                encryptEta.reset();
+            }
+            if (globalEtaEl) {
+                globalEtaEl.textContent = '';
+            }
+            paintEncryptProgress(Number(task && task.doneBytes) || 0, Number(task && task.totalBytes) || 0, task || {});
+        }
+
+        /**
+         * @brief Restore the upload picker after an encryption-only view.
+         * @return {void}
+         * @date 2026-11-27
+         * @author Stephane H.
+         */
+        function clearEncryptLiveUi() {
+            modalEl.classList.remove('files-upload-encrypt-live');
+            modalEl.querySelectorAll('[data-files-upload-compose-hidden]').forEach(function (el) {
+                el.classList.remove('d-none');
+                el.removeAttribute('data-files-upload-compose-hidden');
+            });
+            var submit = modalEl.querySelector('[data-files-upload-submit]');
+            if (submit) {
+                submit.classList.remove('d-none');
+            }
+            if (queueList) {
+                queueList.classList.remove('d-none');
+            }
+            if (!uploadBatchActive && queueWrap) {
+                queueWrap.classList.add('d-none');
+            }
+            var title = document.getElementById('filesUploadModalTitle');
+            var uploadTitle = modalEl.getAttribute('data-title-upload') || '';
+            if (title && uploadTitle !== '') {
+                title.textContent = uploadTitle;
+            }
         }
 
         /**
@@ -1466,9 +1577,6 @@
             if (!task || !task.taskId || encryptPollActive || !window.FilesUploadEncrypt) {
                 return;
             }
-            if (String(task.taskId).indexOf('upload-local-') === 0) {
-                return;
-            }
             encryptPollActive = true;
             activeEncryptTaskId = String(task.taskId);
             window.FilesUploadEncrypt.pollUntilTerminal(task, {
@@ -1477,23 +1585,29 @@
                     return uploadCancelRequested;
                 },
                 onProgress: function (done, total, liveTask) {
-                    if (typeof encryptProgressHandler === 'function') {
-                        encryptProgressHandler(done, total, liveTask);
-                    } else if (window.FilesOperations) {
-                        window.FilesOperations.upsert(liveTask);
-                    }
+                    paintEncryptProgress(done, total, liveTask);
                 }
-            }).then(function () {
+            }).then(function (result) {
                 encryptPollActive = false;
+                var status = result && result.task ? String(result.task.status || '') : '';
+                if (status === 'done' && typeof runPartialFetch === 'function') {
+                    var searchQ = document.getElementById('files-search-q');
+                    runPartialFetch(searchQ ? String(searchQ.value || '').trim() : '');
+                }
+                if ((status === 'done' || status === 'failed' || status === 'cancelled') && window.bootstrap && window.bootstrap.Modal) {
+                    clearEncryptLiveUi();
+                    window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                }
             }).catch(function () {
                 encryptPollActive = false;
             });
         }
 
         modalEl.addEventListener('hidden.bs.modal', function () {
-            if (uploadBusy || (activeEncryptTaskId && hasEncryptingEntry())) {
+            if (uploadBusy || encryptPollActive || (activeEncryptTaskId && hasEncryptingEntry())) {
                 return;
             }
+            clearEncryptLiveUi();
             uploadCancelRequested = false;
             uploadBatchActive = false;
             queueListExpanded = false;
@@ -1512,15 +1626,26 @@
         });
 
         if (window.FilesOperations) {
-            window.FilesOperations.register('upload_encrypt', {
+            var uploadFamilyExecutor = {
                 hydrate: function (task) {
-                    if (task && task.taskId) {
-                        activeEncryptTaskId = String(task.taskId);
-                        uploadOpsTask = task;
-                    }
+                    var taskType = String(task && task.type || '');
+                    var encryptType = taskType === 'file_encrypt' || taskType === 'upload_encrypt';
                     encryptBackgroundPreferred = false;
-                    if (task && task.status === 'running') {
-                        resumeEncryptPoll(task);
+                    if (encryptType) {
+                        if (task && task.taskId) {
+                            activeEncryptTaskId = String(task.taskId);
+                            uploadOpsTask = task;
+                        }
+                        if (task && task.status === 'running'
+                            && /^[a-f0-9]{32}$/.test(String(task.taskId || ''))) {
+                            showEncryptLiveUi(task);
+                            resumeEncryptPoll(task);
+                        }
+                        return;
+                    }
+                    clearEncryptLiveUi();
+                    if (task && task.taskId) {
+                        uploadOpsTask = task;
                     }
                 },
                 cancel: function (task) {
@@ -1529,8 +1654,35 @@
                     if (activeXhr) {
                         activeXhr.abort();
                     }
-                    if (task && task.taskId && String(task.taskId).indexOf('upload-local-') !== 0 && window.FilesUploadEncrypt) {
-                        return window.FilesUploadEncrypt.cancelTask(task.taskId, readUploadCsrf(), null, null);
+                    var taskId = task && task.taskId ? String(task.taskId) : '';
+                    var taskType = String(task && task.type || '');
+                    var isServerId = /^[a-f0-9]{32}$/.test(taskId);
+                    if (isServerId && taskType === 'chunk_upload') {
+                        var cancelUrl = modalEl.dataset.filesUploadCancelUrl || '';
+                        if (cancelUrl !== '') {
+                            var fdCancel = new FormData();
+                            fdCancel.append('upload_id', taskId);
+                            fdCancel.append('_csrf_token', readUploadCsrf());
+                            return fetch(cancelUrl, {
+                                method: 'POST',
+                                body: fdCancel,
+                                credentials: 'same-origin',
+                                headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+                            }).then(function (response) {
+                                return response.json();
+                            }).then(function (json) {
+                                if (json && json.status === 'ok' && json.task) {
+                                    return Object.assign({}, json.task, { cancelSupported: false });
+                                }
+
+                                return Object.assign({}, task || {}, { status: 'cancelled', cancelSupported: false });
+                            }).catch(function () {
+                                return Object.assign({}, task || {}, { status: 'cancelled', cancelSupported: false });
+                            });
+                        }
+                    }
+                    if (isServerId && (taskType === 'file_encrypt' || taskType === 'upload_encrypt') && window.FilesUploadEncrypt) {
+                        return window.FilesUploadEncrypt.cancelTask(taskId, readUploadCsrf(), null, null);
                     }
 
                     return Object.assign({}, task || {}, { status: 'cancelled', cancelSupported: false });
@@ -1548,12 +1700,15 @@
                     }
                 },
                 isRunning: function () {
-                    return uploadBusy || !!(activeEncryptTaskId && hasEncryptingEntry());
+                    return uploadBusy || encryptPollActive || !!(activeEncryptTaskId && hasEncryptingEntry());
                 }
-            });
+            };
+            window.FilesOperations.register('file_encrypt', uploadFamilyExecutor);
+            window.FilesOperations.register('upload_encrypt', uploadFamilyExecutor);
+            window.FilesOperations.register('chunk_upload', uploadFamilyExecutor);
             window.FilesOperations.bindFamilyB(modalEl, {
                 isRunning: function () {
-                    return uploadBusy || !!(activeEncryptTaskId && hasEncryptingEntry());
+                    return uploadBusy || encryptPollActive || !!(activeEncryptTaskId && hasEncryptingEntry());
                 },
                 getTask: function () {
                     return currentUploadOpsTask();
@@ -1669,20 +1824,7 @@
             }
             renderQueueUi();
             setSubmittingUi(true);
-            uploadOpsTask = {
-                taskId: 'upload-local-' + String(Date.now()),
-                type: 'upload_encrypt',
-                status: 'running',
-                label: entries[0] && entries[0].name ? String(entries[0].name) : 'upload',
-                phaseKey: 'files.ops.phase.upload',
-                progressKnown: true,
-                cancelSupported: true,
-                modalKey: 'files_upload',
-                percent: 0
-            };
-            if (window.FilesOperations) {
-                window.FilesOperations.markRunning(modalEl, uploadOpsTask);
-            }
+            uploadOpsTask = null;
             if (queueWrap) {
                 queueWrap.classList.remove('d-none');
             }
@@ -1755,37 +1897,30 @@
                         globalLabel.textContent = soft;
                     }
                 },
+                onUploadSessionStarted: function (uploadId, label) {
+                    uploadOpsTask = {
+                        taskId: String(uploadId),
+                        type: 'chunk_upload',
+                        status: 'running',
+                        label: label || (entries[0] && entries[0].name ? String(entries[0].name) : 'upload'),
+                        phaseKey: 'files.ops.phase.upload',
+                        progressKnown: true,
+                        cancelSupported: true,
+                        modalKey: 'files_upload',
+                        percent: 0
+                    };
+                    if (window.FilesOperations) {
+                        window.FilesOperations.markRunning(modalEl, uploadOpsTask);
+                    }
+                },
                 onEncryptProgress: function (done, total, task) {
-                    activeEncryptTaskId = task && task.taskId ? String(task.taskId) : activeEncryptTaskId;
-                    if (window.FilesOperations && task) {
-                        window.FilesOperations.markRunning(modalEl, task);
-                    }
-                    if (encryptEta && globalEtaEl) {
-                        var snap = encryptEta.update(done, total);
-                        if (snap.shouldRefreshUi || done >= total) {
-                            globalEtaEl.textContent = formatEtaSnapshot(snap);
-                        }
-                    }
-                    if (globalBytes) {
-                        globalBytes.textContent = fillTemplate(msg('msgMultiGlobalBytes'), {
-                            '%done%': formatFilesSize(done),
-                            '%total%': formatFilesSize(total)
-                        });
-                    }
-                    if (globalBar && globalBarWrap && total > 0) {
-                        var pct = Math.min(100, Math.round((done / total) * 100));
-                        globalBar.style.width = String(pct) + '%';
-                        globalBarWrap.setAttribute('aria-valuenow', String(pct));
-                    }
-                    if (globalLabel) {
-                        globalLabel.textContent = msg('msgProgressProcessing') || statusLabel('processing');
-                    }
+                    paintEncryptProgress(done, total, task);
                 },
                 onGlobalProgress: function (completedBytes, totalBytes, currentIndex, totalCount) {
                     updateGlobalProgress(completedBytes, totalBytes, currentIndex, totalCount);
                 }
             };
-            encryptProgressHandler = context.onEncryptProgress;
+            encryptProgressHandler = paintEncryptProgress;
 
             uploadFileQueue(queueEntries, context).then(function (summary) {
                 setSubmittingUi(false);
@@ -8258,17 +8393,6 @@
         event.preventDefault();
         var tokenUrl = grantUrlTemplate.replace('999999', String(fileId));
         var fileName = link.getAttribute('data-files-download-name') || '';
-        if (window.FilesDownloadOperation && typeof window.FilesDownloadOperation.open === 'function') {
-            window.FilesDownloadOperation.open({
-                type: 'download_file',
-                fileId: fileId,
-                fileName: fileName,
-                byteSize: fileBytes,
-                tokenUrl: tokenUrl,
-                csrfToken: csrfToken
-            });
-            return;
-        }
         if (!window.FilesDownloadLauncher) {
             return;
         }

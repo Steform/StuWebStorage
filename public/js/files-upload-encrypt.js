@@ -44,7 +44,8 @@
 
         return {
             tick: (live && live.getAttribute('data-files-upload-encrypt-tick-url-template')) || '',
-            cancel: (live && live.getAttribute('data-files-upload-encrypt-cancel-url-template')) || ''
+            cancel: (live && live.getAttribute('data-files-upload-encrypt-cancel-url-template')) || '',
+            retry: (live && live.getAttribute('data-files-upload-encrypt-retry-url-template')) || ''
         };
     }
 
@@ -161,6 +162,27 @@
     }
 
     /**
+     * @brief Restart a failed encrypt job from the plaintext kept on the server.
+     * @param {string} taskId Task id.
+     * @param {string} csrf CSRF token.
+     * @param {string} [retryUrlTemplate] Optional retry URL template.
+     * @return {Promise<{ok: boolean, json: object, status: number, raw: string}>}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function retryTask(taskId, csrf, retryUrlTemplate) {
+        var templates = readUrlTemplates();
+        var url = buildTaskUrl(retryUrlTemplate || templates.retry, taskId, 'retry');
+        if (!url) {
+            return Promise.resolve({ ok: false, json: {}, status: 0, raw: '' });
+        }
+        var fd = new FormData();
+        fd.append('_csrf_token', csrf || '');
+
+        return postForm(url, fd);
+    }
+
+    /**
      * @brief Poll encrypt ticks until the job reaches a terminal status.
      * @param {object} initialTask Task from finalize.
      * @param {object} options Runtime options.
@@ -273,6 +295,7 @@
         TASK_ID_PLACEHOLDER: TASK_ID_PLACEHOLDER,
         buildTaskUrl: buildTaskUrl,
         cancelTask: cancelTask,
+        retryTask: retryTask,
         pollUntilTerminal: pollUntilTerminal
     };
 }());

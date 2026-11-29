@@ -15,7 +15,7 @@ Create folder, rename, delete, share, properties, filters, move, text editor, me
 
 ## Famille B — operation (OPS chrome required)
 
-Upload+encrypt, ZIP extract (after submit), archive prepare, file download, archive download.
+`chunk_upload` (one file session) and `file_encrypt` (post-finalize job) are **separate** OPS types and center rows; legacy `upload_encrypt` is read-only in listings. Also: ZIP extract (after submit), archive prepare. Downloads use the native launcher only (not listed in the operations center).
 
 A Famille B modal must have: title, Reduce (once `running`), close, cancel (when `cancelSupported`), live resume via `taskId`.
 
@@ -23,12 +23,17 @@ A Famille B modal must have: title, Reduce (once `running`), close, cancel (when
 
 - Dismiss ≠ cancel. Esc / ✕ / backdrop while `running` opens `opsDismissModal` (Reduce / Stay / Cancel). Never `window.confirm()`.
 - Header **Reduce** skips the mini-dialog (user already chose).
-- Resume = `FilesOperations.resume(taskId)` → show the **same** modal + `executor.hydrate(task)`. Not an empty show.
+- Resume = `FilesOperations.resume(taskId)` → show the **same** modal + `executor.hydrate(task)`. Not an empty show. A **failed** `file_encrypt` with `retrySupported` uses **Réessayer** (`POST .../retry`), not Reprendre and not the file picker. Running encrypt resume shows encryption progress only.
 - One Famille B modal visible at a time (except `opsDismissModal`).
-- Listing downloads always go through `filesDownloadOperationModal` + `FilesDownloadLauncher` (grant + `/dl/*` Range). Never `FilesDownloadManager` / `download_progress_page` from the listing.
-- Native download: `progressKnown=false`, no fake 0–100 bar, no in-page ETA.
-- Cancel semantics are per type (encrypt/extract POST cancel + cleanup; archive prepare fail; download cannot abort Chrome after `handed_to_browser`).
-- Purge all (`POST /files/operations/purge` + centre button): targets every non-`done` task; `handed_to_browser` is UI-only removal; never claim to abort Chrome downloads.
+- Listing downloads: `FilesDownloadLauncher` only (grant + `/dl/*` Range). No download modal, no operations-center row. Never `FilesDownloadManager` / `download_progress_page` from the listing.
+- Cancel semantics are per type (encrypt/extract POST cancel + cleanup; archive prepare fail).
+- Purge all (`POST /files/operations/purge` + centre button): targets every non-`done` task still in the center.
+- Operations-center dropdown: **Active** (`pending`/`running`) vs **History** (`done`/`failed`/`cancelled`). Badge counts active only. No manual Hide — terminal rows stay in History.
+- **Mobile header (`< lg`):** the operations center is a Bootstrap `collapse` panel under the 3-slot bar (brand | OPS | burger), same chrome as `#storageNavCollapse`. Opening one panel closes the other. Do not use a Popper dropdown on mobile (it overlays / breaks the bar). Desktop ≥ `lg` keeps an anchored overlay under the OPS toggle.
+- **Ack L1 (encrypt-only):** `postServerAck` → `POST /files/operations/ack` is called only for normalized type `file_encrypt` after terminal toasts. Do not extend ack to `chunk_upload` without an explicit epic change. Chunk terminals may set `notified` client-side; ack is notify-only, not `remove` from History.
+- Cancel chunk: active upload → `POST /files/upload/cancel` with `upload_id`; encrypt cancel unchanged.
+- After successful `refresh()` with `status === 'ok'`, prune **all** local center/bus rows whose `taskId` is absent from GET `/files/operations` (E4 G1 full sync).
+- Terminal OPS metadata retention: 24h after `finished_at`; hide expired rows server-side on `GET /files/operations` (filter + opportunistic owner purge). CLI `app:operations:purge-expired` is optional maintenance only, not a product requirement.
 - ETA only through `TransferEta` when JS knows bytes.
 
 ## Quick check
@@ -36,4 +41,4 @@ A Famille B modal must have: title, Reduce (once `running`), close, cancel (when
 - [ ] New long modal is Famille B + `FilesOperations.register`
 - [ ] Reduce / resume / cancel wired
 - [ ] No `window.confirm` on operation dismiss
-- [ ] Listing download does not bypass the OPS modal
+- [ ] Listing download uses `FilesDownloadLauncher` without OPS center registration

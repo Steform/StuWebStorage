@@ -76,6 +76,28 @@ final class HttpByteRangeTest extends TestCase
     }
 
     /**
+     * @brief The last byte of a 100 GiB resource is a one-byte range.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function testParseLastByteOfHundredGib(): void
+    {
+        if (PHP_INT_SIZE !== 8) {
+            self::markTestSkipped('100 GiB offsets require 64-bit PHP.');
+        }
+
+        $total = 107374182400;
+        $last = $total - 1;
+        $range = HttpByteRange::parseHeader('bytes='.$last.'-'.$last, $total);
+
+        self::assertSame($last, $range->getStart());
+        self::assertSame($last, $range->getEnd());
+        self::assertSame(1, $range->getLength());
+        self::assertSame('bytes '.$last.'-'.$last.'/'.$total, $range->contentRangeHeader());
+    }
+
+    /**
      * @brief Multipart ranges are rejected.
      * @return void
      * @date 2026-06-26

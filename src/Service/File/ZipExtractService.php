@@ -38,7 +38,7 @@ final class ZipExtractService
 
     private const TEMP_ZIP_SUFFIX = '.zip';
 
-    private const SESSION_TTL_SECONDS = 86400;
+    private const SESSION_TTL_SECONDS = OpsRetention::RUNNING_SESSION_SECONDS;
 
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
@@ -475,8 +475,9 @@ final class ZipExtractService
         $this->rollbackJobArtifacts($ownerUserId, $meta);
         $meta['phase'] = 'cancelled';
         $meta['error_message'] = 'zip_extract.cancelled';
+        $meta['finished_at'] = time();
         $this->saveMeta($ownerUserId, $jobId, $meta);
-        $this->cleanupJobFiles($ownerUserId, $jobId);
+        $this->cleanupJobTempArtifacts($ownerUserId, $jobId);
 
         return $this->buildProgressPayload($meta, true);
     }
@@ -612,7 +613,7 @@ final class ZipExtractService
             'notified' => $status !== 'running',
             'createdAt' => (int) ($meta['created_at'] ?? 0),
             'updatedAt' => time(),
-            'finishedAt' => $status === 'running' ? null : time(),
+            'finishedAt' => $status === 'running' ? null : (int) ($meta['finished_at'] ?? time()),
             'payload' => [
                 'extractJobId' => $jobId,
                 'phase' => $phase,
@@ -912,8 +913,9 @@ final class ZipExtractService
 
         $meta['phase'] = 'done';
         $meta['current_entry'] = '';
+        $meta['finished_at'] = time();
         $this->saveMeta($ownerUserId, $jobId, $meta);
-        $this->cleanupJobFiles($ownerUserId, $jobId);
+        $this->cleanupJobTempArtifacts($ownerUserId, $jobId);
 
         return $this->buildProgressPayload($meta, true);
     }
@@ -931,8 +933,9 @@ final class ZipExtractService
     {
         $meta['phase'] = 'failed';
         $meta['error_message'] = $errorKey;
+        $meta['finished_at'] = time();
         $this->saveMeta($ownerUserId, $jobId, $meta);
-        $this->cleanupJobFiles($ownerUserId, $jobId);
+        $this->cleanupJobTempArtifacts($ownerUserId, $jobId);
     }
 
     /**
@@ -1051,14 +1054,23 @@ final class ZipExtractService
      * @date 2026-06-24
      * @author Stephane H.
      */
-    private function purgeExpiredForOwner(int $ownerUserId): void
+    /**
+     * @brief Purge expired extract job metadata for one owner.
+     * @param int $ownerUserId Owner id.
+     * @return array{removed: int, errors: int}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function purgeExpiredForOwner(int $ownerUserId): array
     {
         $dir = $this->sessionBaseDir($ownerUserId);
         if (!is_dir($dir)) {
-            return;
+            return ['removed' => 0, 'errors' => 0];
         }
+        $removed = 0;
+        $errors = 0;
         $now = time();
-        $globbed = glob($dir.'/*.json');
+        $globbed = glob($dir.'/*'.self::META_SUFFIX);
         $metaFiles = \is_array($globbed) ? $globbed : [];
         foreach ($metaFiles as $metaFile) {
             $raw = @file_get_contents($metaFile);
@@ -1068,15 +1080,75 @@ final class ZipExtractService
             try {
                 /** @var array<string, mixed> $m */
                 $m = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-                $created = (int) ($m['created_at'] ?? 0);
-                if ($created > 0 && ($now - $created) > self::SESSION_TTL_SECONDS) {
-                    $jobId = basename($metaFile, self::META_SUFFIX);
-                    $this->cleanupJobFiles($ownerUserId, $jobId);
-                }
             } catch (\JsonException) {
                 continue;
             }
+            $phase = (string) ($m['phase'] ?? 'pending');
+            $created = (int) ($m['created_at'] ?? 0);
+            $finished = (int) ($m['finished_at'] ?? 0);
+            $terminal = $this->isTerminalPhase($phase);
+            $expired = false;
+            if ($terminal) {
+                $end = $finished > 0 ? $finished : $created;
+                $expired = $end > 0 && ($now - $end) > OpsRetention::TERMINAL_SECONDS;
+            } elseif ($created > 0 && ($now - $created) > self::SESSION_TTL_SECONDS) {
+                $expired = true;
+            }
+            if (!$expired) {
+                continue;
+            }
+            $jobId = basename($metaFile, self::META_SUFFIX);
+            if (!$terminal) {
+                try {
+                    $this->rollbackJobArtifacts($ownerUserId, $m);
+                } catch (\Throwable) {
+                    ++$errors;
+                }
+            }
+            $this->cleanupJobFiles($ownerUserId, $jobId);
+            ++$removed;
         }
+
+        return ['removed' => $removed, 'errors' => $errors];
+    }
+
+    /**
+     * @brief Purge expired extract metadata for every owner directory.
+     * @return array{removed: int, errors: int, owners: int}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function purgeExpiredGlobally(): array
+    {
+        $removed = 0;
+        $errors = 0;
+        $owners = 0;
+        $root = $this->projectDir.'/var/extract';
+        if (!is_dir($root)) {
+            return ['removed' => 0, 'errors' => 0, 'owners' => 0];
+        }
+        foreach (scandir($root) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..' || !ctype_digit($entry)) {
+                continue;
+            }
+            ++$owners;
+            $chunk = $this->purgeExpiredForOwner((int) $entry);
+            $removed += $chunk['removed'];
+            $errors += $chunk['errors'];
+        }
+
+        return ['removed' => $removed, 'errors' => $errors, 'owners' => $owners];
+    }
+
+    /**
+     * @param string $phase Extract phase.
+     * @return bool
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function isTerminalPhase(string $phase): bool
+    {
+        return \in_array($phase, ['done', 'failed', 'cancelled'], true);
     }
 
     /**
@@ -1089,6 +1161,18 @@ final class ZipExtractService
     private function cleanupJobFiles(int $ownerUserId, string $jobId): void
     {
         @unlink($this->metaPath($ownerUserId, $jobId));
+        @unlink($this->tempZipPath($ownerUserId, $jobId));
+    }
+
+    /**
+     * @param int $ownerUserId Owner id.
+     * @param string $jobId Job id.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function cleanupJobTempArtifacts(int $ownerUserId, string $jobId): void
+    {
         @unlink($this->tempZipPath($ownerUserId, $jobId));
     }
 

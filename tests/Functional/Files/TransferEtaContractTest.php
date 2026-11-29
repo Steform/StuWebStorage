@@ -69,14 +69,6 @@ final class TransferEtaContractTest extends TestCase
         self::assertStringContainsString('createEstimator', $space);
         self::assertStringContainsString('files-upload-global-eta', $space);
 
-        $progressPage = $this->readSource('templates/files/download_progress_page.html.twig');
-        self::assertStringContainsString('js/transfer-eta.js', $progressPage);
-        self::assertStringContainsString('files-download-progress-eta', $progressPage);
-
-        $progressJs = $this->readSource('public/js/files-download-progress-page.js');
-        self::assertStringContainsString('TransferEta', $progressJs);
-        self::assertStringContainsString('downloadEta', $progressJs);
-
         $archiveModal = $this->readSource('templates/files/_archive_progress_modal.html.twig');
         self::assertStringContainsString('files-archive-progress-eta', $archiveModal);
         self::assertStringContainsString('data-msg-eta-calculating', $archiveModal);

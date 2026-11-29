@@ -55,7 +55,7 @@ final class UploadEncryptProgressContractTest extends TestCase
         $space = $this->readSource('public/js/files-space.js');
         self::assertStringContainsString('FilesUploadEncrypt.pollUntilTerminal', $space);
         self::assertStringContainsString('onEncryptProgress', $space);
-        self::assertStringContainsString("register('upload_encrypt'", $space);
+        self::assertStringContainsString("register('file_encrypt'", $space);
         self::assertStringContainsString('files:open-upload-task', $space);
         self::assertStringNotContainsString('pollUploadEncryptTask', $space);
         self::assertStringNotContainsString('window.confirm(body', $space);

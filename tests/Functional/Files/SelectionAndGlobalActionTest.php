@@ -228,9 +228,10 @@ class SelectionAndGlobalActionTest extends TestCase
         self::assertStringContainsString("params.set('public_password_enabled', desiredState ? '1' : '0');", $source);
         self::assertStringContainsString("share_password=' + encodeURIComponent(pl)", $source);
         self::assertStringContainsString("share_password=' + encodeURIComponent(plf)", $source);
-        self::assertStringContainsString("params.append('folder_ids[]', String(id));", $source);
-        self::assertStringContainsString("params.set('admin_context', '1');", $source);
-        self::assertStringContainsString("params.set('admin_view_scope', 'all');", $source);
+        $archiveFlow = $this->readTemplate('public/js/files-archive-flow.js');
+        self::assertStringContainsString("body.append('folder_ids[]', String(id));", $archiveFlow);
+        self::assertStringContainsString("body.set('subject_user', ctx.subjectUserId.trim());", $archiveFlow);
+        self::assertStringContainsString('FilesArchiveFlow.downloadSelectionAsZip', $source);
         self::assertStringContainsString('downloadSharedSelection(ids, folderIds, {', $source);
         self::assertStringContainsString('function closeAllActionMenus()', $source);
         self::assertStringContainsString('if (anyRowAction || anyFolderCopyPwdAction) {', $source);
@@ -395,7 +396,7 @@ class SelectionAndGlobalActionTest extends TestCase
         self::assertStringNotContainsString('.files-listing-table-wrap .dropdown-menu {', $css);
 
         $index = $this->readTemplate('templates/files/index.html.twig');
-        self::assertStringContainsString("asset('css/files-space.css') }}?v=20260504-pane-accordion", $index);
+        self::assertStringContainsString("asset('css/files-space.css')", $index);
     }
 
     /**

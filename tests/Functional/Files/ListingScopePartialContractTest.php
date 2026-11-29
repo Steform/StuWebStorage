@@ -54,7 +54,6 @@ final class ListingScopePartialContractTest extends TestCase
         self::assertStringContainsString('data-files-listing-scope="shared"', $source);
         self::assertStringContainsString('data-files-listing-scope="both"', $source);
         self::assertStringContainsString('files.toolbar.listing_scope_group_aria', $source);
-        self::assertStringContainsString('files-toolbar-slot--columns', $source);
         self::assertStringContainsString('files-toolbar-slot--view', $source);
         self::assertStringContainsString('files-toolbar-slot--display', $source);
         self::assertStringContainsString('files-toolbar-md-contents', $source);

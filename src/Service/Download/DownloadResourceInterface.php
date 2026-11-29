@@ -48,6 +48,15 @@ interface DownloadResourceInterface
     public function supportsRanges(): bool;
 
     /**
+     * @brief Reject delivery when a CVF2 sidecar is missing or invalid.
+     * @return void
+     * @throws \RuntimeException When the resource cannot be read by offset.
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function prepareForDelivery(): void;
+
+    /**
      * @brief Emit a contiguous byte range into a writable sink callback.
      * @param int $start Inclusive start offset.
      * @param int $length Number of bytes to emit.

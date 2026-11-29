@@ -94,6 +94,10 @@ final class FilesStorageGateSubscriber implements EventSubscriberInterface
             return true;
         }
 
+        if ($pathInfo === '/dl' || str_starts_with($pathInfo, '/dl/')) {
+            return true;
+        }
+
         return false;
     }
 }

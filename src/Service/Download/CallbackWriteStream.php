@@ -105,19 +105,21 @@ final class CallbackWriteStream
     }
 
     /**
-     * @brief Stream write hook.
+     * @brief Stream write hook. A sink that returns false rejects the chunk.
      * @param string $data Chunk.
-     * @return int Bytes accepted.
-     * @date 2026-11-02
+     * @return int Bytes accepted, or 0 when the sink aborts.
+     * @date 2026-11-27
      * @author Stephane H.
      */
     public function stream_write(string $data): int
     {
         $cb = self::$callbacks[$this->id] ?? null;
-        if ($cb === null) {
+        if ($cb === null || connection_aborted()) {
             return 0;
         }
-        $cb($data);
+        if ($cb($data) === false) {
+            return 0;
+        }
 
         return strlen($data);
     }

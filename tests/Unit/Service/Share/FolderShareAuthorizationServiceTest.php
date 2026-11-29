@@ -44,6 +44,9 @@ final class FolderShareAuthorizationServiceTest extends TestCase
     {
         $service = $this->buildService(true, false);
         $file = new SharedFile(10, '/f', 'private', 'tok', 'ep.mkv', 100);
+        $idProperty = new \ReflectionProperty(SharedFile::class, 'id');
+        $idProperty->setAccessible(true);
+        $idProperty->setValue($file, 42);
 
         self::assertTrue($service->canAccessFileViaFriends($file, 20));
     }

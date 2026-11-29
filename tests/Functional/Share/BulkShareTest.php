@@ -273,6 +273,7 @@ class BulkShareTest extends TestCase
         $friends = new FriendsShareService(
             $this->createMock(EntityManagerInterface::class),
             $this->createMock(ShareGrantRepository::class),
+            $this->createMock(\App\Repository\FolderShareGrantRepository::class),
             $userRepository
         );
 

@@ -96,10 +96,12 @@ Place chdir chaque fichier **exactement** dans `./docs/screenshots/` avec le nom
 | Fichier | Contenu à capturer | Notes |
 |---------|-------------------|-------|
 | `70-files-mobile-light.png` | `/files` sur viewport mobile | Thème clair |
-| `71-home-mobile.png` | Page d'accueil mobile | Hero + stats empilées |
+| `71-home-mobile.png` | Page d'accueil mobile | Hero + stats empilées ; header 3 colonnes (logo, centre OPS, burger) |
 | `72-public-landing-mobile.png` | Landing publique fichier sur mobile | |
 | `73-flash-toast-success.png` | Toast de confirmation (action réussie) | Ex. après upload ou partage |
 | `74-context-menu-actions.png` | Menu contextuel actions fichier (⋯) ouvert | Renommer, partager, supprimer… |
+| `75-ops-center-mobile-open.png` | Header mobile, **centre des opérations déplié** sous la barre | Viewport 390×844 ; barre 3 colonnes toujours visible ; panneau En cours / Historique sous le header ; burger fermé |
+| `76-nav-burger-mobile-open.png` | Header mobile, **menu burger déplié** sous la barre | Même viewport ; panneau OPS fermé ; liens de navigation sous le header |
 
 ---
 

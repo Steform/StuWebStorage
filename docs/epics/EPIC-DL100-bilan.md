@@ -4,6 +4,7 @@
 |---|---|
 | Date | 2026-11-02 |
 | Statut | Implémentation livrée — validation E2E à échelle locale exécutée |
+| Suite | [EPIC-DL110](./EPIC-DL110-moteur-unique-100go.md) — moteur unique, index obligatoire, bail de grant, ZIP public virtuel, preuve 100 Gio encore ouverte |
 
 ## Problèmes identifiés (rappel)
 

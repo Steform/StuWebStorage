@@ -35,12 +35,13 @@ final class DownloadSelectionZipContractTest extends TestCase
      */
     public function testSelectionZipBuildsRelativePathsFromFolderRoots(): void
     {
+        $archive = $this->readSource('src/Service/Download/DownloadArchiveService.php');
         $controller = $this->readSource('src/Controller/FilesController.php');
 
-        self::assertStringContainsString('selectedFolderRoots', $controller);
-        self::assertStringContainsString('selectedFolderId', $controller);
-        self::assertStringContainsString('buildRelativeFolderPathFromRoot', $controller);
-        self::assertStringContainsString("ltrim(\$relativePrefix.'/'", $controller);
+        self::assertStringContainsString('selectedFolderRoots', $archive);
+        self::assertStringContainsString('selectedFolderId', $archive);
+        self::assertStringContainsString('buildRelativeFolderPathFromRoot', $archive);
+        self::assertStringContainsString("ltrim(\$relativePrefix.'/'", $archive);
         self::assertStringContainsString('tryResolveEffectiveOwnerIdForAdminSubject($request, true)', $controller);
         self::assertStringContainsString('files.flash.godview_subject_invalid', $controller);
         self::assertStringContainsString('$effectiveOwnerId', $controller);

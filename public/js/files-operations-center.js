@@ -2,7 +2,7 @@
     'use strict';
 
     /**
-     * @brief Operations-center dropdown: list, badge, resume, cancel.
+     * @brief Operations-center panel: active/history sections, badge, resume, cancel.
      * @date 2026-11-09
      * @author Stephane H.
      */
@@ -22,6 +22,100 @@
     var lastBadge = 0;
     var pollTimer = 0;
     var purgeInFlight = false;
+    var LEGACY_ENCRYPT_TYPE = 'upload_encrypt';
+    var CANONICAL_ENCRYPT_TYPE = 'file_encrypt';
+    var NAV_MOBILE_MQ = '(max-width: 991.98px)';
+    var navCollapseEl = document.getElementById('storageNavCollapse');
+    var opsToggleEl = document.getElementById('filesOperationsCenterToggle');
+
+    /**
+     * @brief Whether the storage nav uses the mobile collapsed layout (navbar-expand-lg).
+     * @return {boolean}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function isMobileNavLayout() {
+        return window.matchMedia(NAV_MOBILE_MQ).matches;
+    }
+
+    /**
+     * @brief Return a Bootstrap Collapse instance without auto-toggling.
+     * @param {HTMLElement|null} el Collapse root.
+     * @return {object|null}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function collapseInstance(el) {
+        if (!el || !window.bootstrap || !window.bootstrap.Collapse) {
+            return null;
+        }
+
+        return window.bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
+    }
+
+    /**
+     * @brief Hide a Bootstrap collapse panel when it is shown.
+     * @param {HTMLElement|null} el Collapse root.
+     * @return {void}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function hideCollapse(el) {
+        var inst = collapseInstance(el);
+        if (inst) {
+            inst.hide();
+        }
+    }
+
+    /**
+     * @brief Close the operations-center panel.
+     * @return {void}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function closeOpsPanel() {
+        hideCollapse(menuEl);
+    }
+
+    /**
+     * @brief Map legacy encrypt type to public OPS type (E5.7).
+     * @param {string} type Raw type.
+     * @return {string}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function normalizeTaskType(type) {
+        var t = String(type || '');
+        if (t === LEGACY_ENCRYPT_TYPE) {
+            return CANONICAL_ENCRYPT_TYPE;
+        }
+
+        return t;
+    }
+
+    /**
+     * @brief Whether a task belongs in the active section.
+     * @param {object} task Task payload.
+     * @return {boolean}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function isTaskActive(task) {
+        var status = String((task && task.status) || '');
+        return status === 'running' || status === 'pending';
+    }
+
+    /**
+     * @brief Whether a task belongs in the history section.
+     * @param {object} task Task payload.
+     * @return {boolean}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function isTaskHistory(task) {
+        var status = String((task && task.status) || '');
+        return status === 'done' || status === 'failed' || status === 'cancelled';
+    }
 
     /**
      * @brief Localized type label for a task.
@@ -31,18 +125,68 @@
      * @author Stephane H.
      */
     function typeLabel(task) {
-        return root.getAttribute('data-type-' + String(task.type || '')) || String(task.type || '');
+        var canonical = normalizeTaskType(task && task.type);
+        return root.getAttribute('data-type-' + canonical)
+            || root.getAttribute('data-type-' + String((task && task.type) || ''))
+            || canonical;
     }
 
     /**
-     * @brief Progress caption: percent, or “Browser” when bytes are unknown.
+     * @brief Localized terminal status label for history rows.
+     * @param {object} task Task payload.
+     * @return {string}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function historyStatusLabel(task) {
+        var status = String(task.status || '');
+        if (status === 'done') {
+            return root.getAttribute('data-status-done') || '';
+        }
+        if (status === 'failed') {
+            return root.getAttribute('data-status-failed') || '';
+        }
+        if (status === 'cancelled') {
+            return root.getAttribute('data-status-cancelled') || '';
+        }
+
+        return '';
+    }
+
+    /**
+     * @brief Bootstrap badge class for a history status.
+     * @param {object} task Task payload.
+     * @return {string}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function historyStatusBadgeClass(task) {
+        var status = String(task.status || '');
+        if (status === 'done') {
+            return 'text-bg-success';
+        }
+        if (status === 'failed') {
+            return 'text-bg-danger';
+        }
+        if (status === 'cancelled') {
+            return 'text-bg-secondary';
+        }
+
+        return 'text-bg-secondary';
+    }
+
+    /**
+     * @brief Progress caption for active tasks: percent or browser hint.
      * @param {object} task Task payload.
      * @return {string}
      * @date 2026-11-09
      * @author Stephane H.
      */
     function progressCaption(task) {
-        if (task.progressKnown === false || task.status === 'handed_to_browser') {
+        if (task.type === 'download_file' || task.type === 'download_archive') {
+            return '';
+        }
+        if (task.progressKnown === false) {
             return root.getAttribute('data-msg-browser') || '';
         }
         var percent = Number(task.percent) || 0;
@@ -51,21 +195,31 @@
     }
 
     /**
-     * @brief Count running tasks for the badge.
+     * @brief Count active tasks for the badge.
      * @return {number}
      * @date 2026-11-09
      * @author Stephane H.
      */
-    function runningCount() {
+    function activeCount() {
         var n = 0;
         Object.keys(tasks).forEach(function (id) {
-            var status = String(tasks[id].status || '');
-            if (status === 'running' || status === 'handed_to_browser') {
+            if (isTaskActive(tasks[id])) {
                 n += 1;
             }
         });
 
         return n;
+    }
+
+    /**
+     * @brief Whether status is in the OPS active or terminal enums (E5 V1).
+     * @param {object} task Task payload.
+     * @return {boolean}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function isKnownOpsStatus(task) {
+        return isTaskActive(task) || isTaskHistory(task);
     }
 
     /**
@@ -76,6 +230,10 @@
      * @author Stephane H.
      */
     function isPurgeEligible(task) {
+        if (!isKnownOpsStatus(task)) {
+            return false;
+        }
+
         return String((task && task.status) || '') !== 'done';
     }
 
@@ -94,6 +252,19 @@
         });
 
         return n;
+    }
+
+    /**
+     * @brief Sort task ids by updatedAt descending.
+     * @param {string[]} ids Task ids.
+     * @return {string[]}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function sortIdsNewestFirst(ids) {
+        return ids.sort(function (a, b) {
+            return ((Number(tasks[b].updatedAt) || 0) - (Number(tasks[a].updatedAt) || 0));
+        });
     }
 
     /**
@@ -190,6 +361,173 @@
     }
 
     /**
+     * @brief Whether the task is an encrypt job (canonical or legacy type).
+     * @param {object} task Task payload.
+     * @return {boolean}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function isEncryptTask(task) {
+        return normalizeTaskType(task && task.type) === CANONICAL_ENCRYPT_TYPE;
+    }
+
+    /**
+     * @brief Whether a failed encrypt row offers Réessayer.
+     * @param {object} task Task payload.
+     * @return {boolean}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function isFailedEncryptRetry(task) {
+        return isEncryptTask(task) && String(task && task.status || '') === 'failed' && !!task.retrySupported;
+    }
+
+    /**
+     * @brief POST encrypt retry, then reopen the encryption progress.
+     * @param {object} task Failed encrypt task.
+     * @return {void}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function retryFailedEncrypt(task) {
+        if (!task || !window.FilesUploadEncrypt || typeof window.FilesUploadEncrypt.retryTask !== 'function') {
+            return;
+        }
+        var live = document.getElementById('files-live-region');
+        var template = (live && live.getAttribute('data-files-upload-encrypt-retry-url-template')) || '';
+        window.FilesUploadEncrypt.retryTask(String(task.taskId || ''), csrf, template).then(function (pack) {
+            var next = pack && pack.json && pack.json.task ? pack.json.task : null;
+            if (pack && pack.ok && next && String(next.status || '') === 'running' && window.FilesOperations) {
+                upsert(next);
+                window.FilesOperations.upsert(next);
+                closeOpsPanel();
+                window.FilesOperations.resume(next.taskId);
+                return;
+            }
+            refresh();
+        });
+    }
+
+    /**
+     * @brief Build a section title row.
+     * @param {string} title Translated title.
+     * @return {HTMLElement}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function buildSectionTitle(title) {
+        var el = document.createElement('div');
+        el.className = 'ops-center-section-title dropdown-item-text fw-semibold small text-uppercase';
+        el.textContent = title;
+
+        return el;
+    }
+
+    /**
+     * @brief Build one dropdown row for active or history.
+     * @param {object} task Task payload.
+     * @param {boolean} historyRow Whether the row is in the history section.
+     * @return {HTMLElement}
+     * @date 2026-11-09
+     * @author Stephane H.
+     */
+    function buildRow(task, historyRow) {
+        var wrap = document.createElement('div');
+        wrap.className = 'dropdown-item-text ops-center-row' + (historyRow ? ' ops-center-row--history' : '');
+
+        wrap.setAttribute('data-ops-task-id', task.taskId);
+
+        var top = document.createElement('div');
+        top.className = 'ops-center-row__top';
+        var label = document.createElement('span');
+        label.className = 'ops-center-row__label';
+        label.textContent = String(task.label || task.taskId);
+        top.appendChild(label);
+
+        if (historyRow) {
+            var statusBadge = document.createElement('span');
+            statusBadge.className = 'badge rounded-pill ' + historyStatusBadgeClass(task);
+            statusBadge.textContent = historyStatusLabel(task);
+            top.appendChild(statusBadge);
+        } else {
+            var pct = document.createElement('span');
+            pct.className = 'small text-nowrap';
+            pct.textContent = progressCaption(task);
+            top.appendChild(pct);
+        }
+
+        var meta = document.createElement('div');
+        meta.className = 'ops-center-row__meta';
+        meta.textContent = typeLabel(task);
+
+        var actions = document.createElement('div');
+        actions.className = 'ops-center-row__actions';
+
+        if (!historyRow) {
+            var resumeBtn = document.createElement('button');
+            resumeBtn.type = 'button';
+            resumeBtn.className = 'btn btn-sm btn-outline-primary';
+            resumeBtn.textContent = root.getAttribute('data-msg-resume') || '';
+            resumeBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeOpsPanel();
+                if (window.FilesOperations) {
+                    window.FilesOperations.upsert(task);
+                    window.FilesOperations.resume(task.taskId);
+                }
+            });
+            actions.appendChild(resumeBtn);
+            if (task.cancelSupported && task.status === 'running') {
+                var cancelBtn = document.createElement('button');
+                cancelBtn.type = 'button';
+                cancelBtn.className = 'btn btn-sm btn-outline-danger';
+                cancelBtn.textContent = root.getAttribute('data-msg-cancel') || '';
+                cancelBtn.addEventListener('click', function (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    if (window.FilesOperations) {
+                        window.FilesOperations.cancel(task.taskId);
+                    }
+                });
+                actions.appendChild(cancelBtn);
+            }
+        } else if (isFailedEncryptRetry(task)) {
+            var retryBtn = document.createElement('button');
+            retryBtn.type = 'button';
+            retryBtn.className = 'btn btn-sm btn-outline-primary';
+            retryBtn.textContent = root.getAttribute('data-msg-retry') || '';
+            retryBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                retryFailedEncrypt(task);
+            });
+            actions.appendChild(retryBtn);
+        } else if (!(isEncryptTask(task) && String(task.status || '') === 'failed')) {
+            var viewBtn = document.createElement('button');
+            viewBtn.type = 'button';
+            viewBtn.className = 'btn btn-sm btn-outline-secondary';
+            viewBtn.textContent = root.getAttribute('data-msg-view') || '';
+            viewBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeOpsPanel();
+                if (window.FilesOperations) {
+                    window.FilesOperations.upsert(task);
+                    window.FilesOperations.resume(task.taskId);
+                }
+            });
+            actions.appendChild(viewBtn);
+        }
+
+        wrap.appendChild(top);
+        wrap.appendChild(meta);
+        wrap.appendChild(actions);
+
+        return wrap;
+    }
+
+    /**
      * @brief Render the dropdown list from the in-memory map.
      * @return {void}
      * @date 2026-11-09
@@ -199,23 +537,65 @@
         if (!menuEl) {
             return;
         }
-        var ids = Object.keys(tasks).sort(function (a, b) {
-            return ((Number(tasks[b].updatedAt) || 0) - (Number(tasks[a].updatedAt) || 0));
+        var allIds = Object.keys(tasks);
+        var activeIds = [];
+        var historyIds = [];
+        allIds.forEach(function (id) {
+            var task = tasks[id];
+            if (isTaskActive(task)) {
+                activeIds.push(id);
+            } else if (isTaskHistory(task)) {
+                historyIds.push(id);
+            }
         });
+        sortIdsNewestFirst(activeIds);
+        sortIdsNewestFirst(historyIds);
+
         menuEl.innerHTML = '';
-        var listWrap = document.createElement('div');
-        listWrap.className = 'ops-center-list';
-        if (ids.length === 0) {
-            var empty = document.createElement('div');
-            empty.className = 'dropdown-item-text text-muted small';
-            empty.textContent = root.getAttribute('data-msg-empty') || '';
-            listWrap.appendChild(empty);
+
+        var activeTitle = root.getAttribute('data-section-active') || '';
+        if (activeTitle) {
+            menuEl.appendChild(buildSectionTitle(activeTitle));
+        }
+        var activeWrap = document.createElement('div');
+        activeWrap.className = 'ops-center-list ops-center-list--active';
+        if (activeIds.length === 0) {
+            var emptyActive = document.createElement('div');
+            emptyActive.className = 'dropdown-item-text text-muted small';
+            var emptyActiveMsg = root.getAttribute('data-msg-empty') || '';
+            if (historyIds.length > 0) {
+                var withHistoryMsg = root.getAttribute('data-msg-empty-active-with-history') || '';
+                if (withHistoryMsg) {
+                    emptyActiveMsg = withHistoryMsg;
+                }
+            }
+            emptyActive.textContent = emptyActiveMsg;
+            activeWrap.appendChild(emptyActive);
         } else {
-            ids.forEach(function (id) {
-                listWrap.appendChild(buildRow(tasks[id]));
+            activeIds.forEach(function (id) {
+                activeWrap.appendChild(buildRow(tasks[id], false));
             });
         }
-        menuEl.appendChild(listWrap);
+        menuEl.appendChild(activeWrap);
+
+        var historyTitle = root.getAttribute('data-section-history') || '';
+        if (historyTitle) {
+            menuEl.appendChild(buildSectionTitle(historyTitle));
+        }
+        var historyWrap = document.createElement('div');
+        historyWrap.className = 'ops-center-list ops-center-list--history';
+        if (historyIds.length === 0) {
+            var emptyHistory = document.createElement('div');
+            emptyHistory.className = 'dropdown-item-text text-muted small';
+            emptyHistory.textContent = root.getAttribute('data-msg-empty-history') || '';
+            historyWrap.appendChild(emptyHistory);
+        } else {
+            historyIds.forEach(function (id) {
+                historyWrap.appendChild(buildRow(tasks[id], true));
+            });
+        }
+        menuEl.appendChild(historyWrap);
+
         if (purgeEligibleCount() > 0) {
             var purgeWrap = document.createElement('div');
             purgeWrap.className = 'ops-center-purge';
@@ -233,7 +613,7 @@
             purgeWrap.appendChild(purgeBtn);
             menuEl.appendChild(purgeWrap);
         }
-        var count = runningCount();
+        var count = activeCount();
         if (badgeEl) {
             badgeEl.textContent = String(count);
             badgeEl.classList.toggle('d-none', count < 1);
@@ -241,81 +621,6 @@
                 lastBadge = count;
             }
         }
-    }
-
-    /**
-     * @brief Build one dropdown row.
-     * @param {object} task Task payload.
-     * @return {HTMLElement}
-     * @date 2026-11-09
-     * @author Stephane H.
-     */
-    function buildRow(task) {
-        var wrap = document.createElement('div');
-        wrap.className = 'dropdown-item-text ops-center-row';
-        wrap.setAttribute('data-ops-task-id', task.taskId);
-
-        var top = document.createElement('div');
-        top.className = 'ops-center-row__top';
-        var label = document.createElement('span');
-        label.className = 'ops-center-row__label';
-        label.textContent = String(task.label || task.taskId);
-        var pct = document.createElement('span');
-        pct.className = 'small text-nowrap';
-        pct.textContent = progressCaption(task);
-        top.appendChild(label);
-        top.appendChild(pct);
-
-        var meta = document.createElement('div');
-        meta.className = 'ops-center-row__meta';
-        meta.textContent = typeLabel(task);
-
-        var actions = document.createElement('div');
-        actions.className = 'ops-center-row__actions';
-        var resumeBtn = document.createElement('button');
-        resumeBtn.type = 'button';
-        resumeBtn.className = 'btn btn-sm btn-outline-primary';
-        resumeBtn.textContent = root.getAttribute('data-msg-resume') || '';
-        resumeBtn.addEventListener('click', function (ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            if (window.FilesOperations) {
-                window.FilesOperations.upsert(task);
-                window.FilesOperations.resume(task.taskId);
-            }
-        });
-        actions.appendChild(resumeBtn);
-        if (task.cancelSupported && task.status === 'running') {
-            var cancelBtn = document.createElement('button');
-            cancelBtn.type = 'button';
-            cancelBtn.className = 'btn btn-sm btn-outline-danger';
-            cancelBtn.textContent = root.getAttribute('data-msg-cancel') || '';
-            cancelBtn.addEventListener('click', function (ev) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                if (window.FilesOperations) {
-                    window.FilesOperations.cancel(task.taskId);
-                }
-            });
-            actions.appendChild(cancelBtn);
-        } else if (task.status === 'handed_to_browser' || task.status === 'done' || task.status === 'failed' || task.status === 'cancelled') {
-            var hideBtn = document.createElement('button');
-            hideBtn.type = 'button';
-            hideBtn.className = 'btn btn-sm btn-outline-secondary';
-            hideBtn.textContent = root.getAttribute('data-msg-hide') || 'OK';
-            hideBtn.addEventListener('click', function (ev) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                acknowledge([task.taskId]);
-            });
-            actions.appendChild(hideBtn);
-        }
-
-        wrap.appendChild(top);
-        wrap.appendChild(meta);
-        wrap.appendChild(actions);
-
-        return wrap;
     }
 
     /**
@@ -329,7 +634,12 @@
         if (!task || !task.taskId) {
             return;
         }
-        tasks[String(task.taskId)] = Object.assign({}, tasks[String(task.taskId)] || {}, task);
+        var merged = Object.assign({}, task, { type: normalizeTaskType(task.type) });
+        var kind = String(merged.type || '');
+        if (kind === 'download_file' || kind === 'download_archive') {
+            return;
+        }
+        tasks[String(merged.taskId)] = Object.assign({}, tasks[String(merged.taskId)] || {}, merged);
         render();
         maybeToast(tasks[String(task.taskId)]);
     }
@@ -347,43 +657,14 @@
     }
 
     /**
-     * @brief Toast once for a newly terminal server task.
-     * @param {object} task Task payload.
-     * @return {void}
-     * @date 2026-11-09
-     * @author Stephane H.
-     */
-    function maybeToast(task) {
-        if (task.notified || (task.status !== 'done' && task.status !== 'failed')) {
-            return;
-        }
-        var tpl = task.status === 'done'
-            ? (root.getAttribute('data-msg-toast-done') || '')
-            : (root.getAttribute('data-msg-toast-failed') || '');
-        var msg = tpl.split('%name%').join(String(task.label || ''));
-        if (msg && window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function') {
-            window.AppFlashToasts.push(task.status === 'done' ? 'success' : 'danger', msg);
-        }
-        task.notified = true;
-        acknowledge([task.taskId]);
-    }
-
-    /**
-     * @brief POST ack for terminal encrypt jobs; drop client downloads locally.
+     * @brief Mark encrypt jobs notified on the server without removing history lines.
      * @param {string[]} ids Task ids.
      * @return {void}
-     * @date 2026-11-09
+     * @date 2026-11-27
      * @author Stephane H.
      */
-    function acknowledge(ids) {
-        ids.forEach(function (id) {
-            var task = tasks[String(id)];
-            if (task && (task.type === 'download_file' || task.type === 'download_archive') && window.FilesOperations) {
-                window.FilesOperations.forgetLocalDownload(id);
-            }
-            remove(id);
-        });
-        if (!ackUrl) {
+    function postServerAck(ids) {
+        if (!ackUrl || ids.length < 1) {
             return;
         }
         var fd = new FormData();
@@ -402,7 +683,58 @@
     }
 
     /**
-     * @brief Refresh from GET /files/operations and merge local downloads.
+     * @brief Toast once for a newly terminal server task; keep row in history.
+     * @param {object} task Task payload.
+     * @return {void}
+     * @date 2026-11-09
+     * @author Stephane H.
+     */
+    function maybeToast(task) {
+        if (!isTaskHistory(task)) {
+            return;
+        }
+        if (task._opsToastShown || task.notified) {
+            return;
+        }
+        if (task.status !== 'done' && task.status !== 'failed') {
+            return;
+        }
+        var tpl = task.status === 'done'
+            ? (root.getAttribute('data-msg-toast-done') || '')
+            : (root.getAttribute('data-msg-toast-failed') || '');
+        var msg = tpl.split('%name%').join(String(task.label || ''));
+        if (msg && window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function') {
+            window.AppFlashToasts.push(task.status === 'done' ? 'success' : 'danger', msg);
+        }
+        task._opsToastShown = true;
+        task.notified = true;
+        var ackType = normalizeTaskType(task.type);
+        if (ackType === CANONICAL_ENCRYPT_TYPE) {
+            postServerAck([task.taskId]);
+        }
+    }
+
+    /**
+     * @brief Drop local center rows (and bus tasks) missing from the last server list (E4 G1).
+     * @param {Record<string, boolean>} serverIds taskId keys present in GET /files/operations.
+     * @return {void}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function pruneLocalTasksAbsentFromServer(serverIds) {
+        Object.keys(tasks).forEach(function (id) {
+            if (serverIds[id]) {
+                return;
+            }
+            remove(id);
+        });
+        if (window.FilesOperations && typeof window.FilesOperations.dropAbsentFromServer === 'function') {
+            window.FilesOperations.dropAbsentFromServer(serverIds);
+        }
+    }
+
+    /**
+     * @brief Refresh from GET /files/operations.
      * @return {void}
      * @date 2026-11-09
      * @author Stephane H.
@@ -419,22 +751,51 @@
             if (!json || json.status !== 'ok' || !Array.isArray(json.tasks)) {
                 return;
             }
+            var serverIds = {};
             json.tasks.forEach(function (task) {
+                if (task && task.taskId) {
+                    serverIds[String(task.taskId)] = true;
+                }
                 upsert(task);
                 if (window.FilesOperations) {
                     window.FilesOperations.upsert(task);
                 }
             });
-            if (window.FilesOperations && typeof window.FilesOperations.loadLocalDownloads === 'function') {
-                window.FilesOperations.loadLocalDownloads();
-            }
+            pruneLocalTasksAbsentFromServer(serverIds);
         }).catch(function () {
             return null;
         });
     }
 
-    root.addEventListener('show.bs.dropdown', function () {
-        refresh();
+    if (menuEl) {
+        menuEl.addEventListener('show.bs.collapse', function () {
+            if (isMobileNavLayout()) {
+                hideCollapse(navCollapseEl);
+            }
+            refresh();
+        });
+    }
+    if (navCollapseEl) {
+        navCollapseEl.addEventListener('show.bs.collapse', function () {
+            if (isMobileNavLayout()) {
+                hideCollapse(menuEl);
+            }
+        });
+    }
+    document.addEventListener('click', function (ev) {
+        if (isMobileNavLayout() || !menuEl || !menuEl.classList.contains('show')) {
+            return;
+        }
+        var target = ev.target;
+        if (root.contains(target) || (opsToggleEl && opsToggleEl.contains(target))) {
+            return;
+        }
+        closeOpsPanel();
+    });
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') {
+            closeOpsPanel();
+        }
     });
     refresh();
 

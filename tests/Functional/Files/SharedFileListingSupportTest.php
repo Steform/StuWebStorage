@@ -244,6 +244,7 @@ class SharedFileListingSupportTest extends KernelTestCase
             'csrfVisibility' => 'files_visibility',
             'csrfGrant' => 'files_grant',
             'csrfRevoke' => 'files_revoke',
+            'csrfFolderDelete' => 'files_folder_delete',
         ]);
 
         self::assertStringContainsString('files-listing-table-wrap', $html);

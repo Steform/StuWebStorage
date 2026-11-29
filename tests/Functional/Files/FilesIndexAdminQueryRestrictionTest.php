@@ -6,82 +6,29 @@ namespace App\Tests\Functional\Files;
 
 use App\Entity\User;
 use App\Repository\UserRepository;
+use App\Tests\Stub\TestUserProvider;
 use PHPUnit\Framework\Assert;
-use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\Session\Session;
-use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
-use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\HttpKernel\KernelEvents;
-use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
-use Symfony\Component\Security\Http\Authenticator\Token\PostAuthenticationToken;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
  * @brief HTTP contract for /files admin query restriction and /admin/files non-regression.
  * @date 2026-05-06
  * @author Stephane H.
  */
-final class FilesIndexAdminQueryRestrictionTest extends KernelTestCase
+final class FilesIndexAdminQueryRestrictionTest extends WebTestCase
 {
     /**
-     * @brief Return one persisted user matching all required roles or null when unavailable.
-     * @param UserRepository $userRepository User repository.
-     * @param string[] $requiredRoles Required role names.
-     * @return User|null
-     * @date 2026-05-06
+     * @brief Reset in-memory test users between scenarios.
+     *
+     * @return void
+     * @date 2026-11-27
      * @author Stephane H.
      */
-    private function findUserWithRoles(UserRepository $userRepository, array $requiredRoles): ?User
+    protected function tearDown(): void
     {
-        foreach ($userRepository->findAll() as $candidate) {
-            $roles = $candidate->getRoles();
-            $ok = true;
-            foreach ($requiredRoles as $requiredRole) {
-                if (!\in_array($requiredRole, $roles, true)) {
-                    $ok = false;
-                    break;
-                }
-            }
-            if ($ok) {
-                return $candidate;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @brief Perform one HTTP request with an authenticated persisted user.
-     * @param HttpKernelInterface $kernel HTTP kernel.
-     * @param EventDispatcherInterface $dispatcher Event dispatcher.
-     * @param TokenStorageInterface $tokenStorage Token storage.
-     * @param User $user Authenticated user.
-     * @param string $uri Absolute path and query.
-     * @return Response
-     * @date 2026-05-06
-     * @author Stephane H.
-     */
-    private function requestAsUser(
-        HttpKernelInterface $kernel,
-        EventDispatcherInterface $dispatcher,
-        TokenStorageInterface $tokenStorage,
-        User $user,
-        string $uri
-    ): Response {
-        $token = new PostAuthenticationToken($user, 'main', $user->getRoles());
-        $tokenStorage->setToken($token);
-        $dispatcher->addListener(KernelEvents::REQUEST, function () use ($token, $tokenStorage): void {
-            $tokenStorage->setToken($token);
-        }, 300);
-
-        $request = Request::create($uri, 'GET');
-        $session = new Session(new MockArraySessionStorage());
-        $session->start();
-        $request->setSession($session);
-
-        return $kernel->handle($request);
+        TestUserProvider::reset();
+        parent::tearDown();
     }
 
     /**
@@ -92,33 +39,7 @@ final class FilesIndexAdminQueryRestrictionTest extends KernelTestCase
      */
     public function testFilesRejectsAdminContextQueryParam(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $user = $this->findUserWithRoles($userRepository, ['ROLE_SHARE']);
-        if (!$user instanceof User) {
-            self::markTestSkipped('No persisted ROLE_SHARE user in database for /files restriction test.');
-        }
-
-        $response = $this->requestAsUser(
-            $container->get(HttpKernelInterface::class),
-            $container->get(EventDispatcherInterface::class),
-            $container->get(TokenStorageInterface::class),
-            $user,
-            '/files?admin_context=1'
-        );
-
-        Assert::assertSame(302, $response->getStatusCode());
-        $location = (string) $response->headers->get('Location');
-        Assert::assertStringContainsString('/files', $location);
-        Assert::assertNull(parse_url($location, PHP_URL_QUERY));
+        $this->assertCanonicalFilesRedirect('/files?admin_context=1');
     }
 
     /**
@@ -129,33 +50,7 @@ final class FilesIndexAdminQueryRestrictionTest extends KernelTestCase
      */
     public function testFilesRejectsAdminViewScopeQueryParam(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $user = $this->findUserWithRoles($userRepository, ['ROLE_SHARE']);
-        if (!$user instanceof User) {
-            self::markTestSkipped('No persisted ROLE_SHARE user in database for /files restriction test.');
-        }
-
-        $response = $this->requestAsUser(
-            $container->get(HttpKernelInterface::class),
-            $container->get(EventDispatcherInterface::class),
-            $container->get(TokenStorageInterface::class),
-            $user,
-            '/files?admin_view_scope=all'
-        );
-
-        Assert::assertSame(302, $response->getStatusCode());
-        $location = (string) $response->headers->get('Location');
-        Assert::assertStringContainsString('/files', $location);
-        Assert::assertNull(parse_url($location, PHP_URL_QUERY));
+        $this->assertCanonicalFilesRedirect('/files?admin_view_scope=all');
     }
 
     /**
@@ -166,33 +61,7 @@ final class FilesIndexAdminQueryRestrictionTest extends KernelTestCase
      */
     public function testFilesRejectsViewScopeAllQueryParam(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $user = $this->findUserWithRoles($userRepository, ['ROLE_SHARE']);
-        if (!$user instanceof User) {
-            self::markTestSkipped('No persisted ROLE_SHARE user in database for /files restriction test.');
-        }
-
-        $response = $this->requestAsUser(
-            $container->get(HttpKernelInterface::class),
-            $container->get(EventDispatcherInterface::class),
-            $container->get(TokenStorageInterface::class),
-            $user,
-            '/files?view_scope=all'
-        );
-
-        Assert::assertSame(302, $response->getStatusCode());
-        $location = (string) $response->headers->get('Location');
-        Assert::assertStringContainsString('/files', $location);
-        Assert::assertNull(parse_url($location, PHP_URL_QUERY));
+        $this->assertCanonicalFilesRedirect('/files?view_scope=all');
     }
 
     /**
@@ -203,33 +72,7 @@ final class FilesIndexAdminQueryRestrictionTest extends KernelTestCase
      */
     public function testFilesRejectsCombinedForbiddenQueryParams(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $user = $this->findUserWithRoles($userRepository, ['ROLE_SHARE']);
-        if (!$user instanceof User) {
-            self::markTestSkipped('No persisted ROLE_SHARE user in database for /files restriction test.');
-        }
-
-        $response = $this->requestAsUser(
-            $container->get(HttpKernelInterface::class),
-            $container->get(EventDispatcherInterface::class),
-            $container->get(TokenStorageInterface::class),
-            $user,
-            '/files?admin_context=1&admin_view_scope=all&view_scope=all'
-        );
-
-        Assert::assertSame(302, $response->getStatusCode());
-        $location = (string) $response->headers->get('Location');
-        Assert::assertStringContainsString('/files', $location);
-        Assert::assertNull(parse_url($location, PHP_URL_QUERY));
+        $this->assertCanonicalFilesRedirect('/files?admin_context=1&admin_view_scope=all&view_scope=all');
     }
 
     /**
@@ -240,36 +83,13 @@ final class FilesIndexAdminQueryRestrictionTest extends KernelTestCase
      */
     public function testFilesWithoutForbiddenParamsDoesNotRedirectToCanonicalRoot(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
+        $client = static::createClient();
+        $this->login($client, $this->requirePersistedUser(['ROLE_SHARE', 'ROLE_SHARE_SEND']));
+        $client->request('GET', '/files');
+        $response = $client->getResponse();
 
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $user = $this->findUserWithRoles($userRepository, ['ROLE_SHARE', 'ROLE_SHARE_SEND']);
-        if (!$user instanceof User) {
-            self::markTestSkipped('No persisted ROLE_SHARE + ROLE_SHARE_SEND user in database for non-redirect /files test.');
-        }
-
-        $response = $this->requestAsUser(
-            $container->get(HttpKernelInterface::class),
-            $container->get(EventDispatcherInterface::class),
-            $container->get(TokenStorageInterface::class),
-            $user,
-            '/files'
-        );
-
-        if ($response->getStatusCode() === 302 && str_contains((string) $response->headers->get('Location'), '/login')) {
-            self::markTestSkipped('Kernel HTTP stack did not keep programmatic token for this request.');
-        }
-
-        $location = (string) $response->headers->get('Location');
-        Assert::assertFalse($response->isRedirect(), 'Bare /files must not be redirected by admin query restriction.');
-        Assert::assertSame('', $location);
+        Assert::assertFalse($response->isRedirect(), 'Bare /files must not be redirected by admin query restriction. Location: '.(string) $response->headers->get('Location'));
+        Assert::assertSame('', (string) $response->headers->get('Location'));
     }
 
     /**
@@ -280,37 +100,89 @@ final class FilesIndexAdminQueryRestrictionTest extends KernelTestCase
      */
     public function testAdminFilesRouteStillRedirectsToCanonicalAdminScope(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $adminUser = $this->findUserWithRoles($userRepository, ['ROLE_ADMIN']);
-        if (!$adminUser instanceof User) {
-            self::markTestSkipped('No persisted ROLE_ADMIN user in database for admin route non-regression test.');
-        }
-
-        $response = $this->requestAsUser(
-            $container->get(HttpKernelInterface::class),
-            $container->get(EventDispatcherInterface::class),
-            $container->get(TokenStorageInterface::class),
-            $adminUser,
-            '/admin/files'
-        );
-
-        if ($response->getStatusCode() === 302 && str_contains((string) $response->headers->get('Location'), '/login')) {
-            self::markTestSkipped('Kernel HTTP stack did not keep programmatic admin token for this request.');
-        }
+        $client = static::createClient();
+        $this->login($client, $this->requirePersistedUser(['ROLE_ADMIN']));
+        $client->request('GET', '/admin/files');
+        $response = $client->getResponse();
 
         Assert::assertSame(302, $response->getStatusCode());
         $location = (string) $response->headers->get('Location');
         Assert::assertStringContainsString('/admin/files', $location);
         Assert::assertStringContainsString('admin_view_scope=', $location);
     }
-}
 
+    /**
+     * @brief Authenticated /files request with a forbidden query must 302 to the canonical root.
+     *
+     * @param string $uri Request path and query.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function assertCanonicalFilesRedirect(string $uri): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->requirePersistedUser(['ROLE_SHARE']));
+        $client->request('GET', $uri);
+        $response = $client->getResponse();
+
+        Assert::assertSame(302, $response->getStatusCode());
+        $location = (string) $response->headers->get('Location');
+        Assert::assertStringContainsString('/files', $location);
+        Assert::assertNull(parse_url($location, PHP_URL_QUERY));
+    }
+
+    /**
+     * @brief Return one persisted user matching every required role.
+     *
+     * @param string[] $requiredRoles Required role names stored on the user.
+     * @return User
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function requirePersistedUser(array $requiredRoles): User
+    {
+        /** @var UserRepository $userRepository */
+        $userRepository = static::getContainer()->get(UserRepository::class);
+        foreach ($userRepository->findAll() as $candidate) {
+            $roles = $candidate->getRoles();
+            $matches = true;
+            foreach ($requiredRoles as $requiredRole) {
+                if (!\in_array($requiredRole, $roles, true)) {
+                    $matches = false;
+                    break;
+                }
+            }
+            if ($matches) {
+                return $candidate;
+            }
+        }
+
+        self::fail('No persisted user with roles: '.implode(', ', $requiredRoles));
+    }
+
+    /**
+     * @brief Authenticate a detached copy of a persisted user through the test firewall.
+     *
+     * @param KernelBrowser $client HTTP client.
+     * @param User $persisted Persisted account.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function login(KernelBrowser $client, User $persisted): void
+    {
+        $user = (new User())
+            ->setEmail($persisted->getEmail())
+            ->setPseudonym($persisted->getPseudonym())
+            ->setPassword('test')
+            ->setRoles($persisted->getRoles())
+            ->setActive(true)
+            ->setSetupConfirmed(true)
+            ->setTotpEnabled(false);
+        $id = new \ReflectionProperty(User::class, 'id');
+        $id->setValue($user, $persisted->getId());
+        TestUserProvider::register($user);
+        $client->loginUser($user, 'main');
+    }
+}

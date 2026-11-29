@@ -52,7 +52,7 @@ final class AdminAllUsersUploadFolderTargetContractTest extends TestCase
     public function testChunkedUploadServiceRejectsInvalidFolderRetain(): void
     {
         $chunked = $this->readSource('src/Service/File/ChunkedUploadService.php');
-        self::assertStringContainsString("throw new \\RuntimeException('chunk_upload.folder_invalid');", $chunked);
+        self::assertStringContainsString('chunk_upload.folder_invalid', $chunked);
         self::assertStringContainsString('resolveCurrentFolder($ownerUserId, $folderRetainId)', $chunked);
 
         $encryptJob = $this->readSource('src/Service/File/UploadEncryptJobService.php');

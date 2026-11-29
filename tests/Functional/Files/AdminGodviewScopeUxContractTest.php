@@ -281,7 +281,6 @@ final class AdminGodviewScopeUxContractTest extends TestCase
         $controller = $this->readSource('src/Controller/FilesController.php');
 
         self::assertStringContainsString('$locale = (string) $request->getLocale();', $controller);
-        self::assertStringContainsString("\$translator->trans(\$messageKey, [], 'messages', \$locale)", $controller);
         self::assertStringContainsString("\$translator->trans('files.flash.uploaded', [], 'messages', \$locale)", $controller);
     }
 

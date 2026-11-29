@@ -29,8 +29,9 @@ final class PublicDownloadPrepareTest extends TestCase
         $source = file_get_contents($path);
         self::assertIsString($source);
 
-        self::assertStringContainsString('encryptedStreamDeliveryService->buildEncryptedStreamResponse', $source);
+        self::assertStringContainsString('new RedirectResponse(', $source);
         self::assertStringContainsString("'prepareRequired' => false", $source);
+        self::assertStringNotContainsString('encryptedStreamDeliveryService', $source);
         self::assertStringNotContainsString('download_public_prepare_tick', $source);
         self::assertStringNotContainsString('download_public_prepare_deliver', $source);
     }

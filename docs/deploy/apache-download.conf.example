@@ -1,0 +1,38 @@
+# Example only. This file is not an active vhost.
+# Long downloads depend on set_time_limit(0) in RangeStreamResponder, not on max_execution_time.
+# public/.htaccess already sets output_buffering 0 for mod_php and disables gzip on ^/dl/.
+
+# vhost
+Timeout 86400
+
+<IfModule mod_php.c>
+    php_value output_buffering 0
+    php_value memory_limit 1024M
+    php_value max_execution_time 14400
+</IfModule>
+
+# PHP-FPM via proxy_fcgi. Do not gzip /dl/ and do not buffer the response.
+<IfModule proxy_fcgi_module>
+    ProxyTimeout 86400
+</IfModule>
+
+<IfModule mod_setenvif.c>
+    SetEnvIf Request_URI ^/dl/ no-gzip dont-vary
+</IfModule>
+
+<IfModule mod_env.c>
+    SetEnv no-gzip 1
+</IfModule>
+
+<IfModule mod_headers.c>
+    <If "%{REQUEST_URI} =~ m#^/dl/#">
+        Header set Cache-Control "private, no-transform, no-store"
+        Header set X-Accel-Buffering "no"
+        Header unset Content-Encoding
+    </If>
+</IfModule>
+
+# Optional proxy to PHP-FPM. Keep flush packets.
+# <FilesMatch \.php$>
+#     SetHandler "proxy:unix:/run/php/php-fpm.sock|fcgi://localhost"
+# </FilesMatch>

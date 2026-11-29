@@ -43,7 +43,8 @@ final class FilesPreviewRangeHttpTest extends TestCase
     {
         $source = $this->readSource('src/Controller/FilesController.php');
 
-        self::assertStringContainsString('encryptedStreamDeliveryService->buildEncryptedStreamResponse', $source);
+        self::assertStringContainsString('rangeStreamResponder->respond', $source);
+        self::assertStringContainsString('HeaderUtils::DISPOSITION_INLINE', $source);
         self::assertStringContainsString('if (!$hasRangeHeader)', $source);
     }
 

@@ -390,15 +390,20 @@ files:
     nav_label: 'Driftssenter'
     nav_aria: 'Driftssenter'
     empty: 'Ingen operasjoner pågår'
+    empty_active_with_history: 'Ingen operasjoner pågår — se historikk nedenfor.'
+    empty_history: 'Ingen nylig fullfoerte operasjoner'
+    section_active: 'Pågår'
+    section_history: Historikk
     resume: Fortsett
+    retry: 'Prøv igjen'
+    view: Vis
     reduce: Minimer
     stay: 'Bli her'
-    hide: Skjul
     cancel: 'Avbryt operasjon'
     purge_all: 'Stopp alt og slett alt'
     purge_all_abort: Avbryt
     purge_all_confirm_title: 'Stoppe alle operasjoner?'
-    purge_all_confirm_body: 'Paagaaende, blokkerte eller mislykkede operasjoner stoppes og fjernes fra senteret. Nedlastinger som allerede er startet i nettleseren kan ikke avbrytes her.'
+    purge_all_confirm_body: 'Paagaaende, blokkerte eller mislykkede operasjoner stoppes og fjernes fra senteret. Fullfoerte rader i historikken fjernes ikke av denne handlingen.'
     purge_all_done: 'Operasjoner stoppet og fjernet fra senteret.'
     close_aria: 'Lukk operasjonsvindu'
     dismiss_title: 'Operasjon pågår'
@@ -408,30 +413,21 @@ files:
     toast_failed: 'Operasjon mislyktes: %name%'
     tab_warning: 'Nettverksopplasting stopper hvis du lukker fanen; kryptering som allerede er startet fortsetter på serveren.'
     types:
+      chunk_upload: Opplasting
+      file_encrypt: Kryptering
       upload_encrypt: Kryptering
       zip_extract: Utpakking
       archive_prepare: Arkiv
-      download_file: Nedlasting
-      download_archive: 'Arkivnedlasting'
     phase:
       upload: Sending
       encrypt: 'Krypterer…'
       extract: 'Pakker ut…'
       archive: 'Forbereder arkiv…'
-      download: Nedlasting
     status:
       browser: Nettleser
-    download:
-      start: Last ned
-      hint: 'Filen lagres av nettleseren. HTTP Range-gjenopptak er tilgjengelig via lenken hvis overføringen avbrytes.'
-      handed: 'Lagret av nettleseren — gjenoppta via lenken. Avbryt fra nettleserens nedlastingsvindu.'
-      copy_link: 'Kopier gjenoppta-lenke'
-      copy_ok: 'Lenke kopiert til utklippstavlen.'
-      copy_fail: 'Kunne ikke kopiere lenken.'
-      grant_fail: 'Nedlastingen kunne ikke starte. Prøv igjen.'
-      hide: Skjul
-      native_cancel_hint: 'Avbryt fra nettleserens nedlastingsvindu.'
-      progress_aria: 'Nettleserstyrt nedlasting'
+      done: Fullfoert
+      failed: Mislyktes
+      cancelled: Avbrutt
   table:
     name: Navn
     extension: Type
@@ -727,6 +723,9 @@ files:
     target_owner_ambiguous: 'Flere brukere matcher dette pseudonymet. Velg et forslag eller presiser inndata.'
     target_owner_not_found: 'Ingen aktiv bruker med nøyaktig dette pseudonymet samsvarer med dette inndata.'
     upload_invalid: 'Opplasting feilet eller filen er uleselig.'
+    encrypt_retry_unavailable: 'Kan ikke proeve kryptering igjen: 24-timersvinduet er ute, eller filen ligger ikke lenger paa serveren.'
+    upload_cancelled: 'Opplasting avbrutt.'
+    upload_cancel_failed: 'Kunne ikke avbryte opplastingen som pågår.'
     upload_too_large: 'Filen overskrider maksimal størrelse.'
     quota_exceeded: 'Lagringskvote nådd for denne brukeren.'
     public_not_allowed: 'Rollene dine tillater ikke offentlig synlighet.'

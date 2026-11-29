@@ -14,7 +14,7 @@
     <link href="{{ asset('css/flash-toasts.css') }}" rel="stylesheet">
     <link href="{{ asset('css/floating-actions.css') }}" rel="stylesheet">
     <link href="{{ asset('css/media-preview.css') }}" rel="stylesheet">
-    <link href="{{ asset('css/operations-center.css') }}?v=20261109" rel="stylesheet">
+    <link href="{{ asset('css/operations-center.css') }}?v=20261127-nav-mobile-3" rel="stylesheet">
     {% block stylesheets %}{% endblock %}
 </head>
 <body class="{{ currentTheme == 'dark' ? 'bg-dark text-light theme-dark' : 'bg-light text-dark theme-light' }}">
@@ -43,7 +43,7 @@
 {% if app.user and is_granted('ROLE_SHARE') %}
 <script src="{{ asset('js/files-http-error.js') }}?v=20261109" defer></script>
 <script src="{{ asset('js/files-operations.js') }}?v=20261109" defer></script>
-<script src="{{ asset('js/files-operations-center.js') }}?v=20261109" defer></script>
+<script src="{{ asset('js/files-operations-center.js') }}?v=20261127-nav-mobile" defer></script>
 {% endif %}
 {% if app.user and is_granted('ROLE_SHARE_SEND') %}
 <script src="{{ asset('js/files-upload-encrypt.js') }}?v=20261109d" defer></script>

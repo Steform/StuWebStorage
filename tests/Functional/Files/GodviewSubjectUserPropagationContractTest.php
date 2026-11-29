@@ -65,8 +65,9 @@ final class GodviewSubjectUserPropagationContractTest extends TestCase
         self::assertStringContainsString('admin_context=1', $source);
         self::assertStringContainsString('subject_user=', $source);
         self::assertStringContainsString('function downloadSharedSelection(ids, folderIds, selectionContext)', $source);
-        self::assertStringContainsString("params.set('admin_context', '1');", $source);
-        self::assertStringContainsString("params.set('subject_user', ctx.subjectUserId.trim());", $source);
+        self::assertStringContainsString('FilesArchiveFlow.downloadSelectionAsZip', $source);
+        $archiveFlow = $this->readSource('public/js/files-archive-flow.js');
+        self::assertStringContainsString("body.set('subject_user', ctx.subjectUserId.trim());", $archiveFlow);
         self::assertStringContainsString('function openFolderPropertiesModal(folderId, scope, subjectUserId)', $source);
         self::assertStringContainsString('modalEl.dataset.filesSharedFolderPropertiesUrlTemplate', $source);
         self::assertStringContainsString('urlTpl.replace(\'999999\', String(folderId))', $source);

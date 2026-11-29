@@ -127,6 +127,20 @@ final class ArchiveDownloadResource implements DownloadResourceInterface
         return true;
     }
 
+    /**
+     * @brief Require a valid CVF2 segment index for every archive entry.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function prepareForDelivery(): void
+    {
+        foreach ($this->filesByIndex as $file) {
+            $path = $file->getStoragePath();
+            $this->rangeReader->ensureIndex($path, $file->getByteSize());
+        }
+    }
+
     public function readRange(int $start, int $length, callable $sink): int
     {
         $regions = $this->layout->resolveRegions($start, $length);

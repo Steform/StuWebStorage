@@ -10,15 +10,42 @@
     var MODAL_IDS = {
         files_upload: 'filesUploadModal',
         files_extract_zip: 'filesExtractZipModal',
-        files_archive: 'filesArchiveProgressModal',
-        files_download: 'filesDownloadOperationModal'
+        files_archive: 'filesArchiveProgressModal'
     };
-    var DOWNLOAD_TYPES = { download_file: true, download_archive: true };
-    var STORAGE_KEY = 'stuweb.ops.downloads.v1';
     var executors = {};
     var tasks = {};
     var reducingIds = {};
     var dismissTaskId = null;
+    var LEGACY_ENCRYPT_TYPE = 'upload_encrypt';
+    var CANONICAL_ENCRYPT_TYPE = 'file_encrypt';
+
+    /**
+     * @brief Map legacy encrypt OPS type to the public API type (E5.7).
+     * @param {string} type Raw task type.
+     * @return {string}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function normalizeTaskType(type) {
+        var t = String(type || '');
+        if (t === LEGACY_ENCRYPT_TYPE) {
+            return CANONICAL_ENCRYPT_TYPE;
+        }
+
+        return t;
+    }
+
+    /**
+     * @brief Resolve type executor with legacy encrypt alias.
+     * @param {string} type Task type.
+     * @return {object}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function executorForType(type) {
+        var canonical = normalizeTaskType(type);
+        return executors[canonical] || executors[String(type || '')] || {};
+    }
 
     /**
      * @brief Register an executor for one operation type.
@@ -43,9 +70,13 @@
         if (!task || !task.taskId) {
             return null;
         }
-        var id = String(task.taskId);
-        tasks[id] = Object.assign({}, tasks[id] || {}, task, { taskId: id });
-        persistLocalDownload(tasks[id]);
+        var merged = Object.assign({}, task, { type: normalizeTaskType(task.type) });
+        var kind = String(merged.type || '');
+        if (kind === 'download_file' || kind === 'download_archive') {
+            return null;
+        }
+        var id = String(merged.taskId);
+        tasks[id] = Object.assign({}, tasks[id] || {}, merged, { taskId: id });
         if (window.FilesOperationsCenter && typeof window.FilesOperationsCenter.upsert === 'function') {
             window.FilesOperationsCenter.upsert(tasks[id]);
         }
@@ -218,10 +249,10 @@
             window.location.href = '/files';
             return;
         }
-        var executor = executors[String(task.type || '')] || {};
+        var executor = executorForType(task.type);
         if (el) {
             el.setAttribute('data-ops-active-task', task.taskId);
-            setRunningChrome(el, task.status === 'running' || task.status === 'handed_to_browser');
+            setRunningChrome(el, task.status === 'running');
             showModal(el);
         }
         if (typeof executor.hydrate === 'function') {
@@ -241,7 +272,7 @@
         if (!task) {
             return Promise.resolve(null);
         }
-        var executor = executors[String(task.type || '')] || {};
+        var executor = executorForType(task.type);
         if (typeof executor.cancel !== 'function') {
             return Promise.resolve(null);
         }
@@ -279,8 +310,10 @@
         var root = document.getElementById('files-operations-center');
         if (body && task) {
             var typeLabel = root
-                ? (root.getAttribute('data-type-' + task.type) || task.type)
-                : String(task.type || '');
+                ? (root.getAttribute('data-type-' + normalizeTaskType(task.type))
+                    || root.getAttribute('data-type-' + String(task.type || ''))
+                    || normalizeTaskType(task.type))
+                : normalizeTaskType(task.type);
             var tpl = body.getAttribute('data-ops-dismiss-template') || body.textContent || '';
             body.textContent = tpl.split('%operation%').join(typeLabel);
         }
@@ -352,77 +385,6 @@
     }
 
     /**
-     * @brief Persist client-only download tasks for F5 restore.
-     * @param {object} task Task payload.
-     * @return {void}
-     * @date 2026-11-09
-     * @author Stephane H.
-     */
-    function persistLocalDownload(task) {
-        if (!DOWNLOAD_TYPES[String(task.type || '')] || !window.sessionStorage) {
-            return;
-        }
-        var bag = readLocalDownloads();
-        bag[task.taskId] = {
-            taskId: task.taskId,
-            type: task.type,
-            status: task.status,
-            label: task.label,
-            modalKey: 'files_download',
-            progressKnown: false,
-            cancelSupported: task.status === 'running',
-            percent: 0,
-            payload: task.payload || {}
-        };
-        try {
-            window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(bag));
-        } catch (ignore) {
-            return;
-        }
-    }
-
-    /**
-     * @brief Read download tasks stored in sessionStorage.
-     * @return {Object<string, object>}
-     * @date 2026-11-09
-     * @author Stephane H.
-     */
-    function readLocalDownloads() {
-        if (!window.sessionStorage) {
-            return {};
-        }
-        try {
-            var raw = window.sessionStorage.getItem(STORAGE_KEY);
-            var parsed = raw ? JSON.parse(raw) : {};
-
-            return parsed && typeof parsed === 'object' ? parsed : {};
-        } catch (ignore) {
-            return {};
-        }
-    }
-
-    /**
-     * @brief Drop a client-only download line (hide / ack).
-     * @param {string} taskId Task id.
-     * @return {void}
-     * @date 2026-11-09
-     * @author Stephane H.
-     */
-    function forgetLocalDownload(taskId) {
-        var bag = readLocalDownloads();
-        delete bag[String(taskId || '')];
-        delete tasks[String(taskId || '')];
-        try {
-            window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(bag));
-        } catch (ignore) {
-            return;
-        }
-        if (window.FilesOperationsCenter && typeof window.FilesOperationsCenter.remove === 'function') {
-            window.FilesOperationsCenter.remove(taskId);
-        }
-    }
-
-    /**
      * @brief Stop local polls/modals and drop every non-done task after a server purge.
      * @return {void}
      * @date 2026-11-09
@@ -448,39 +410,54 @@
             markIdle(el);
             reducingIds[String(id)] = true;
             hideModal(el);
-            if (DOWNLOAD_TYPES[String(task.type || '')]) {
-                forgetLocalDownload(id);
-            } else {
-                delete tasks[id];
-                if (window.FilesOperationsCenter && typeof window.FilesOperationsCenter.remove === 'function') {
-                    window.FilesOperationsCenter.remove(id);
-                }
+            delete tasks[id];
+            if (window.FilesOperationsCenter && typeof window.FilesOperationsCenter.remove === 'function') {
+                window.FilesOperationsCenter.remove(id);
             }
         });
-        try {
-            if (window.sessionStorage) {
-                window.sessionStorage.removeItem(STORAGE_KEY);
-            }
-        } catch (ignore) {
-            return;
-        }
         document.dispatchEvent(new CustomEvent('files:ops-purge-all'));
     }
 
     /**
-     * @brief Hydrate client download tasks into the bus.
-     * @return {object[]}
-     * @date 2026-11-09
+     * @brief Drop bus tasks not returned by GET /files/operations after a successful refresh (E4 G1).
+     * @param {Record<string, boolean>} serverIds Known server task ids.
+     * @return {void}
+     * @date 2026-11-27
      * @author Stephane H.
      */
-    function loadLocalDownloads() {
-        var bag = readLocalDownloads();
-        var out = [];
-        Object.keys(bag).forEach(function (id) {
-            out.push(upsert(bag[id]));
+    function dropAbsentFromServer(serverIds) {
+        var ids = serverIds || {};
+        Object.keys(tasks).forEach(function (id) {
+            if (ids[id]) {
+                return;
+            }
+            var task = tasks[id];
+            delete tasks[id];
+            if (!task) {
+                return;
+            }
+            var status = String(task.status || '');
+            if (status === 'running' || status === 'pending') {
+                var el = modalElFor(task);
+                markIdle(el);
+            }
         });
+    }
 
-        return out;
+    /**
+     * @brief Remove legacy download tasks from sessionStorage (EPIC-OPS E2).
+     * @return {void}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    function clearLegacyDownloadStorage() {
+        try {
+            if (window.sessionStorage) {
+                window.sessionStorage.removeItem('stuweb.ops.downloads.v1');
+            }
+        } catch (ignore) {
+            return;
+        }
     }
 
     /**
@@ -536,11 +513,11 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+        clearLegacyDownloadStorage();
         bindDismissModal();
         document.querySelectorAll('[data-ops-family="b"]').forEach(function (el) {
             bindFamilyB(el);
         });
-        loadLocalDownloads();
     });
 
     window.FilesOperations = {
@@ -553,9 +530,8 @@
         markRunning: markRunning,
         markIdle: markIdle,
         bindFamilyB: bindFamilyB,
-        loadLocalDownloads: loadLocalDownloads,
-        forgetLocalDownload: forgetLocalDownload,
         abortAllLocal: abortAllLocal,
+        dropAbsentFromServer: dropAbsentFromServer,
         modalIds: MODAL_IDS
     };
 }());

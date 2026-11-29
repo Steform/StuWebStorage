@@ -390,15 +390,20 @@ files:
     nav_label: 'Operaciju centras'
     nav_aria: 'Operaciju centras'
     empty: 'Nera vykdomu operaciju'
+    empty_active_with_history: 'Nera vykdomu operaciju — perziurekite istorija zemiau.'
+    empty_history: 'Nera neseniai baigtu operaciju'
+    section_active: 'Vykdoma'
+    section_history: Istorija
     resume: Testi
+    retry: 'Bandyti dar karta'
+    view: Perziura
     reduce: Sumažinti
     stay: 'Likti cia'
-    hide: Slėpti
     cancel: 'Atšaukti operacija'
     purge_all: 'Viska sustabdyti ir viska istrinti'
     purge_all_abort: Atsaukti
     purge_all_confirm_title: 'Sustabdyti visas operacijas?'
-    purge_all_confirm_body: 'Vykstancios, uzstrigusios ar nepavykusios operacijos bus sustabdytos ir pasalintos is centro. Jau narsykleje pradetu atsisiuntimu cia nutraukti negalima.'
+    purge_all_confirm_body: 'Vykstancios, uzstrigusios ar nepavykusios operacijos bus sustabdytos ir pasalintos is centro. Istorijoje jau uzbaigtu eiluciu siuo veiksmu nepasalinama.'
     purge_all_done: 'Operacijos sustabdytos ir pasalintos is centro.'
     close_aria: 'Uždaryti operacijos langa'
     dismiss_title: 'Operacija vyksta'
@@ -408,30 +413,21 @@ files:
     toast_failed: 'Operacija nepavyko: %name%'
     tab_warning: 'Tinklo ikelimas nutruksta uždarius kortele; jau pradetas šifravimas testi serveryje.'
     types:
+      chunk_upload: Siuntimas
+      file_encrypt: Šifravimas
       upload_encrypt: Šifravimas
       zip_extract: Išskleidimas
       archive_prepare: Archyvas
-      download_file: Atsisiuntimas
-      download_archive: 'Archyvo atsisiuntimas'
     phase:
       upload: Siuntimas
       encrypt: 'Šifruojama…'
       extract: 'Išskleidžiama…'
       archive: 'Ruošiamas archyvas…'
-      download: Atsisiuntimas
     status:
       browser: Narsykle
-    download:
-      start: Atsisiusti
-      hint: 'Faila išsaugos narsykle. HTTP Range testi galima per nuoroda, jei perdavimas nutruks.'
-      handed: 'Išsaugojo narsykle — testi per nuoroda. Atšaukite narsykles atsisiuntimu lange.'
-      copy_link: 'Kopijuoti testi nuoroda'
-      copy_ok: 'Nuoroda nukopijuota.'
-      copy_fail: 'Nepavyko nukopijuoti nuorodos.'
-      grant_fail: 'Nepavyko pradeti atsisiuntimo. Bandykite dar karta.'
-      hide: Slėpti
-      native_cancel_hint: 'Atšaukite narsykles atsisiuntimu lange.'
-      progress_aria: 'Narsykles valdomas atsisiuntimas'
+      done: Baigta
+      failed: Nepavyko
+      cancelled: Atšaukta
   table:
     name: Pavadinimas
     extension: Tipas
@@ -727,6 +723,9 @@ files:
     target_owner_ambiguous: 'Kelios paskyros atitinka šį slapyvardį. Pasirinkite pasiūlymą arba patikslinkite įvestį.'
     target_owner_not_found: 'Nėra aktyvaus naudotojo su tiksliai tokiu slapyvardžiu, atitinkančio šią įvestį.'
     upload_invalid: 'Įkėlimas nepavyko arba failas neperskaitomas.'
+    encrypt_retry_unavailable: 'Pakartotinis sifravimas neimanomas: 24 val. langas baigesi arba failo nebera serveryje.'
+    upload_cancelled: 'Įkėlimas atšauktas.'
+    upload_cancel_failed: 'Nepavyko atšaukti vykdomo įkėlimo.'
     upload_too_large: 'Failas viršija didžiausią leidžiamą dydį.'
     quota_exceeded: 'Saugyklos kvota šiam naudotojui pasiekta.'
     public_not_allowed: 'Jūsų rolės neleidžia viešo matomumo.'

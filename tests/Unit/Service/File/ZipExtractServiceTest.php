@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Service\File;
 
 use App\Dto\File\ZipExtractLimits;
+use App\Repository\FolderAncestorRepository;
 use App\Service\File\FolderPathMaterializerService;
+use App\Service\Share\FolderAncestorService;
 use App\Service\File\ZipExtractLimitsResolver;
 use App\Service\File\ZipExtractService;
+use App\Service\Infrastructure\DatabaseConnectionGuardian;
+use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use ReflectionClass;
 
 /**
@@ -59,7 +64,16 @@ final class ZipExtractServiceTest extends TestCase
                 $this->createMock(\Doctrine\ORM\EntityManagerInterface::class),
                 $sharedFileRepository,
                 $this->createMock(\App\Repository\FolderRepository::class),
-                $this->createMock(\App\Service\Share\FolderAncestorService::class),
+                new FolderAncestorService(
+                    $this->createMock(\Doctrine\ORM\EntityManagerInterface::class),
+                    $this->createMock(FolderAncestorRepository::class),
+                    $this->createMock(\App\Repository\FolderRepository::class),
+                    $this->createMock(\App\Service\Share\FolderTreeService::class),
+                ),
+            ),
+            databaseConnectionGuardian: new DatabaseConnectionGuardian(
+                $this->createMock(ManagerRegistry::class),
+                new NullLogger(),
             ),
             projectDir: sys_get_temp_dir(),
         );

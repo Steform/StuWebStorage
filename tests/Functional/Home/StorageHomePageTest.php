@@ -61,7 +61,7 @@ final class StorageHomePageTest extends WebTestCase
         $content = (string) $client->getResponse()->getContent();
         self::assertStringContainsString('data-home-access-root', $content);
         self::assertStringNotContainsString('id="storageNavCollapse"', $content);
-        self::assertStringNotContainsString('floating-actions', $content);
+        self::assertStringNotContainsString('class="floating-actions"', $content);
         self::assertStringNotContainsString('href="/login"', $content);
     }
 

@@ -106,6 +106,23 @@ final class FilesStorageGateSubscriberTest extends TestCase
     }
 
     /**
+     * @brief Disabled module must return 404 on /dl.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function testReturns404ForDlRouteWhenDisabled(): void
+    {
+        $subscriber = new FilesStorageGateSubscriber(new FilesStorageFeatureService(false));
+        $event = $this->createMainRequestEvent('/dl/file/1');
+
+        $subscriber->onKernelRequest($event);
+
+        self::assertTrue($event->hasResponse());
+        self::assertSame(Response::HTTP_NOT_FOUND, $event->getResponse()?->getStatusCode());
+    }
+
+    /**
      * @brief Path matcher must cover admin, API, and public download routes.
      *
      * @param void No input parameter.
@@ -124,6 +141,8 @@ final class FilesStorageGateSubscriberTest extends TestCase
         self::assertTrue($subscriber->isFilesModulePath('/api/ui-preferences/files'));
         self::assertTrue($subscriber->isFilesModulePath('/p/token'));
         self::assertTrue($subscriber->isFilesModulePath('/download/public/challenge'));
+        self::assertTrue($subscriber->isFilesModulePath('/dl'));
+        self::assertTrue($subscriber->isFilesModulePath('/dl/file/1'));
         self::assertFalse($subscriber->isFilesModulePath('/dashboard'));
         self::assertFalse($subscriber->isFilesModulePath('/cv/'));
     }

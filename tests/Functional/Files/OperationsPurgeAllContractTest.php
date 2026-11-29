@@ -83,6 +83,8 @@ final class OperationsPurgeAllContractTest extends TestCase
         $fr = $this->readSource('translations/messages.fr.yaml');
         self::assertStringContainsString('purge_all:', $fr);
         self::assertStringContainsString('purge_all_confirm_body:', $fr);
+        self::assertStringNotContainsString('telechargements deja demarres', $fr);
+        self::assertStringNotContainsString("\n    hide:", $fr);
 
         $en = $this->readSource('translations/messages.en.yaml');
         self::assertStringContainsString('purge_all:', $en);

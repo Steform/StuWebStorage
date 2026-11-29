@@ -273,7 +273,7 @@ final class DownloadArchiveController extends AbstractController
             'status' => 'ok',
             'download_grant' => $this->mintArchiveGrant($user, $archive),
             'download_url' => $this->generateUrl('download_delivery_archive', ['token' => $archive->getToken()]),
-            'expires_in' => $this->downloadGrantService->getTtlSeconds(),
+            'expires_in' => $this->downloadGrantService->getHardCapSeconds(),
             'file_name' => $archive->getFileName(),
             'bytes' => $archive->getTotalBytes(),
         ]);

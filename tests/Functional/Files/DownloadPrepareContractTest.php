@@ -30,8 +30,9 @@ final class DownloadPrepareContractTest extends TestCase
         self::assertIsString($source);
 
         self::assertStringContainsString('files_download_token', $source);
-        self::assertStringContainsString('files_download_progress', $source);
-        self::assertStringContainsString('encryptedStreamDeliveryService->buildEncryptedStreamResponse', $source);
+        self::assertStringContainsString("redirectToRoute('download_delivery_file'", $source);
+        self::assertStringNotContainsString('files_download_progress', $source);
+        self::assertStringNotContainsString('encryptedStreamDeliveryService', $source);
         self::assertStringNotContainsString('files_download_prepare', $source);
         self::assertStringNotContainsString('download_prepare_page.html.twig', $source);
     }

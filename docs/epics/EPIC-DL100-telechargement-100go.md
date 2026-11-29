@@ -7,6 +7,19 @@
 | Auteur | Stephane H. |
 | Date | 2026-11-02 |
 | Projet | StuWebStorage (Symfony 8.1 / PHP 8.4 / MariaDB / Apache mod_php) |
+| Relation EPIC-OPS | Téléchargement **listing** = `FilesDownloadLauncher` + `/dl/*` — **absent** du Centre des opérations (EPIC-OPS **US-16**) |
+| Suite | Écarts restants (second moteur, index 1 Gio, grant figé, ZIP public RAM) : [EPIC-DL110](./EPIC-DL110-moteur-unique-100go.md). Ne pas réimplémenter DL-100. |
+
+---
+
+## 0.1 Hors centre OPS (arbitrage Q1 / E2)
+
+| Sujet | Décision documentée |
+|---|---|
+| Modal OPS sur clic « Télécharger » listing | **Non** — US-07 annulée |
+| Lignes `download_*` dans `GET /files/operations` | **Non** |
+| Préparation archive ZIP | `archive_prepare` **dans** le centre ; téléchargement archive **hors** centre (launcher) |
+| Chantier 100 Go / limites Apache | **Ce Epic** + [`08-chantier-futur-transferts-100go.md`](../../operation-center-audit/08-chantier-futur-transferts-100go.md) — distinct de la refonte centre OPS |
 
 ---
 

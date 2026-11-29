@@ -29,19 +29,24 @@ final class FilesDownloadRangeHttpTest extends TestCase
     }
 
     /**
-     * @brief Download endpoint delegates to encrypted stream delivery with HEAD support.
+     * @brief Authenticated download redirects onto the unique /dl byte engine.
      * @return void
-     * @date 2026-07-07
+     * @date 2026-11-27
      * @author Stephane H.
      */
-    public function testDownloadControllerUsesEncryptedStreamDelivery(): void
+    public function testDownloadControllerRedirectsToRangeEngine(): void
     {
-        $source = $this->readSource('src/Controller/FilesController.php');
+        $files = $this->readSource('src/Controller/FilesController.php');
+        $delivery = $this->readSource('src/Controller/DownloadDeliveryController.php');
 
-        self::assertStringContainsString("methods: ['GET', 'HEAD']", $source);
-        self::assertStringContainsString('encryptedStreamDeliveryService->buildEncryptedStreamResponse', $source);
-        self::assertStringContainsString('files_download_token', $source);
-        self::assertStringContainsString('files_download_progress', $source);
-        self::assertStringNotContainsString('download_prepare_page.html.twig', $source);
+        self::assertStringContainsString("methods: ['GET', 'HEAD']", $files);
+        self::assertStringContainsString("redirectToRoute('download_delivery_file'", $files);
+        self::assertStringContainsString('files_download_token', $files);
+        self::assertStringNotContainsString('files_download_progress', $files);
+        self::assertStringNotContainsString('download_prepare_page.html.twig', $files);
+        self::assertStringNotContainsString('encryptedStreamDeliveryService', $files);
+        self::assertStringContainsString('rangeStreamResponder->respond', $delivery);
+        self::assertStringContainsString('download.legacy_unsupported', $delivery);
+        self::assertStringContainsString('HTTP_UNSUPPORTED_MEDIA_TYPE', $delivery);
     }
 }

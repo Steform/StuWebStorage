@@ -93,6 +93,6 @@ final class ZipExtractRoutesContractTest extends TestCase
         $yaml = $this->readServicesYaml();
 
         self::assertStringContainsString('App\Service\File\ZipExtractLimitsResolver:', $yaml);
-        self::assertStringContainsString("$adminMaxTotalBytes: '%app.zip_extract_admin_max_total_bytes%'", $yaml);
+        self::assertStringContainsString('$adminMaxTotalBytes: \'%app.zip_extract_admin_max_total_bytes%\'', $yaml);
     }
 }

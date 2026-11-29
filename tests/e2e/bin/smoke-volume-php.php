@@ -294,7 +294,7 @@ try {
 
 $enc = new FileEncryptionService($key);
 $index = new V2SegmentIndexService($enc);
-$reader = new EncryptedRangeReader($enc, $index, max($plainBytes, 1));
+$reader = new EncryptedRangeReader($enc, $index);
 
 // 2) Encrypt (hashes while streaming) then drop plaintext.
 logStep($workDir, 'Encrypting to v2 storage (this writes ~'.fmtBytes($plainBytes).' cipher)...');

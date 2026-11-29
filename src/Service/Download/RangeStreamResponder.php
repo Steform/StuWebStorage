@@ -35,15 +35,36 @@ final class RangeStreamResponder
      * @param Request $request HTTP request.
      * @param DownloadResourceInterface $resource Resource to serve.
      * @param array<string, mixed> $diagContext Extra diagnostic context.
+     * @param string $disposition Content-Disposition type (attachment or inline).
      * @return Response
      * @date 2026-11-02
      * @author Stephane H.
      */
-    public function respond(Request $request, DownloadResourceInterface $resource, array $diagContext = []): Response
-    {
+    public function respond(
+        Request $request,
+        DownloadResourceInterface $resource,
+        array $diagContext = [],
+        string $disposition = HeaderUtils::DISPOSITION_ATTACHMENT,
+    ): Response {
         $downloadId = is_string($diagContext['downloadId'] ?? null)
             ? (string) $diagContext['downloadId']
             : $this->downloadDiagnosticLogger->newDownloadId();
+
+        try {
+            $resource->prepareForDelivery();
+        } catch (\RuntimeException $e) {
+            $code = $e->getMessage();
+            if ($code === 'download.index_missing' || $code === 'download.index_corrupt' || $code === 'download.php_int_32') {
+                $phase = $code === 'download.index_missing' ? 'index_missing' : 'index_corrupt';
+                $this->downloadDiagnosticLogger->log($downloadId, $phase, 'error', array_merge($diagContext, [
+                    'httpStatus' => Response::HTTP_SERVICE_UNAVAILABLE,
+                    'errorCode' => $code,
+                ]));
+
+                return new Response('', Response::HTTP_SERVICE_UNAVAILABLE);
+            }
+            throw $e;
+        }
 
         $size = $resource->getSize();
         $etag = $resource->getStrongEtag();
@@ -52,7 +73,7 @@ final class RangeStreamResponder
 
         if ($this->ifNoneMatchSatisfied($request, $etag)) {
             $response = new Response('', Response::HTTP_NOT_MODIFIED);
-            $this->applyCommonHeaders($response, $resource, $etag, $lastModified, $supportsRanges, false);
+            $this->applyCommonHeaders($response, $resource, $etag, $lastModified, $supportsRanges, false, $disposition);
 
             return $response;
         }
@@ -78,13 +99,17 @@ final class RangeStreamResponder
                     'httpStatus' => Response::HTTP_REQUESTED_RANGE_NOT_SATISFIABLE,
                     'errorCode' => 'range_invalid',
                     'bytesTotal' => $size,
-                    'extra' => ['range' => substr((string) $rangeHeader, 0, 128)],
+                    'extra' => $this->deliveryExtra($diagContext, [
+                        'range' => substr((string) $rangeHeader, 0, 128),
+                    ]),
                 ]));
 
                 return new Response('', Response::HTTP_REQUESTED_RANGE_NOT_SATISFIABLE, [
                     'Content-Range' => 'bytes */'.$size,
                     'Accept-Ranges' => 'bytes',
                     'ETag' => $etag,
+                    'Cache-Control' => 'private, no-transform, no-store',
+                    'X-Accel-Buffering' => 'no',
                 ]);
             }
         }
@@ -101,17 +126,17 @@ final class RangeStreamResponder
             array_merge($diagContext, [
                 'bytesTotal' => $size,
                 'httpStatus' => $status,
-                'extra' => [
+                'extra' => $this->deliveryExtra($diagContext, [
                     'range_start' => $start,
                     'range_end' => $start + max(0, $length) - 1,
                     'is_resume' => $start > 0 ? 1 : 0,
-                ],
+                ]),
             ]),
         );
 
         if ($request->isMethod('HEAD')) {
             $response = new Response('', $status);
-            $this->applyCommonHeaders($response, $resource, $etag, $lastModified, $supportsRanges, true);
+            $this->applyCommonHeaders($response, $resource, $etag, $lastModified, $supportsRanges, true, $disposition);
             if ($isPartial && $byteRange !== null) {
                 $response->headers->set('Content-Range', $byteRange->contentRangeHeader());
                 $response->headers->set('Content-Length', (string) $byteRange->getLength());
@@ -151,30 +176,34 @@ final class RangeStreamResponder
                 if ($length < 1) {
                     return;
                 }
+                if (connection_aborted()) {
+                    $aborted = true;
+                    throw new \RuntimeException('download.client_aborted');
+                }
                 $resource->readRange($start, $length, function (string $chunk) use (&$bytesSent, &$aborted): void {
-                    if ($aborted || $chunk === '') {
-                        return;
-                    }
-                    echo $chunk;
-                    $bytesSent += strlen($chunk);
-                    if (function_exists('flush')) {
-                        @flush();
-                    }
-                    if (connection_aborted()) {
-                        $aborted = true;
-                    }
+                    $this->emitChunk($chunk, $bytesSent, $aborted);
                 });
             } catch (\Throwable $e) {
-                $this->downloadDiagnosticLogger->log($downloadId, 'stream_end', 'error', array_merge($diagContext, [
-                    'bytesTotal' => $size,
-                    'bytesSent' => $bytesSent,
-                    'httpStatus' => $status,
-                    'errorCode' => 'stream_failed',
-                    'errorMessage' => substr($e->getMessage(), 0, 400),
-                    'durationMs' => (int) round((microtime(true) - $startedAt) * 1000),
-                ]));
+                if ($e->getMessage() === 'download.client_aborted') {
+                    $aborted = true;
+                } else {
+                    $this->downloadDiagnosticLogger->log($downloadId, 'stream_failed', 'error', array_merge($diagContext, [
+                        'bytesTotal' => $size,
+                        'bytesSent' => $bytesSent,
+                        'httpStatus' => $status,
+                        'errorCode' => 'stream_failed',
+                        'errorMessage' => substr($e->getMessage(), 0, 400),
+                        'durationMs' => (int) round((microtime(true) - $startedAt) * 1000),
+                        'extra' => $this->deliveryExtra($diagContext, [
+                            'range_start' => $start,
+                            'range_end' => $start + max(0, $length) - 1,
+                            'client_aborted' => 0,
+                            'is_resume' => $start > 0 ? 1 : 0,
+                        ]),
+                    ]));
 
-                return;
+                    return;
+                }
             }
 
             $phase = $aborted ? 'stream_abort' : 'stream_end';
@@ -183,15 +212,16 @@ final class RangeStreamResponder
                 'bytesSent' => $bytesSent,
                 'httpStatus' => $status,
                 'durationMs' => (int) round((microtime(true) - $startedAt) * 1000),
-                'extra' => [
+                'extra' => $this->deliveryExtra($diagContext, [
                     'range_start' => $start,
+                    'range_end' => $start + max(0, $length) - 1,
                     'client_aborted' => $aborted ? 1 : 0,
                     'is_resume' => $start > 0 ? 1 : 0,
-                ],
+                ]),
             ]));
         }, $status);
 
-        $this->applyCommonHeaders($response, $resource, $etag, $lastModified, $supportsRanges, true);
+        $this->applyCommonHeaders($response, $resource, $etag, $lastModified, $supportsRanges, true, $disposition);
         if ($isPartial && $byteRange !== null) {
             $response->headers->set('Content-Range', $byteRange->contentRangeHeader());
             $response->headers->set('Content-Length', (string) $byteRange->getLength());
@@ -203,6 +233,74 @@ final class RangeStreamResponder
     }
 
     /**
+     * @brief Merge caller diagnostic extra with the fields of the current byte window.
+     * @param array<string, mixed> $diagContext Diagnostic context from the controller.
+     * @param array<string, mixed> $fields Fields for this event.
+     * @return array<string, mixed>
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function deliveryExtra(array $diagContext, array $fields): array
+    {
+        $extra = [];
+        if (isset($diagContext['extra']) && is_array($diagContext['extra'])) {
+            foreach ($diagContext['extra'] as $key => $value) {
+                if (is_string($key) && (is_scalar($value) || $value === null)) {
+                    $extra[$key] = $value;
+                }
+            }
+        }
+        if (!isset($extra['jti']) && isset($diagContext['jti']) && is_scalar($diagContext['jti'])) {
+            $extra['jti'] = (string) $diagContext['jti'];
+        }
+        foreach ($fields as $key => $value) {
+            $extra[$key] = $value;
+        }
+
+        return $extra;
+    }
+
+    /**
+     * @brief Echo one plaintext chunk and stop as soon as the client disconnects.
+     * @param string $chunk Plaintext piece.
+     * @param int $bytesSent Bytes already echoed, updated in place.
+     * @param bool $aborted Whether the client has gone, updated in place.
+     * @return void
+     * @throws \RuntimeException When the client aborted (`download.client_aborted`).
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function emitChunk(string $chunk, int &$bytesSent, bool &$aborted): void
+    {
+        if ($aborted) {
+            throw new \RuntimeException('download.client_aborted');
+        }
+        if ($chunk === '') {
+            return;
+        }
+
+        $offset = 0;
+        $total = strlen($chunk);
+        while ($offset < $total) {
+            if (connection_aborted()) {
+                $aborted = true;
+                throw new \RuntimeException('download.client_aborted');
+            }
+            $piece = substr($chunk, $offset, 65536);
+            echo $piece;
+            $bytesSent += strlen($piece);
+            if (function_exists('flush')) {
+                @flush();
+            }
+            $offset += strlen($piece);
+            if (connection_aborted()) {
+                $aborted = true;
+                throw new \RuntimeException('download.client_aborted');
+            }
+        }
+    }
+
+    /**
      * @brief Apply shared response headers.
      * @param Response $response Response object.
      * @param DownloadResourceInterface $resource Resource.
@@ -210,6 +308,7 @@ final class RangeStreamResponder
      * @param \DateTimeImmutable $lastModified Last-Modified.
      * @param bool $supportsRanges Whether Accept-Ranges: bytes.
      * @param bool $withDisposition Whether to set Content-Disposition.
+     * @param string $disposition attachment or inline.
      * @return void
      * @date 2026-11-02
      * @author Stephane H.
@@ -221,20 +320,25 @@ final class RangeStreamResponder
         \DateTimeImmutable $lastModified,
         bool $supportsRanges,
         bool $withDisposition,
+        string $disposition,
     ): void {
         $response->headers->set('Content-Type', $resource->getMimeType());
         $response->headers->set('ETag', $etag);
         $response->headers->set('Last-Modified', $lastModified->setTimezone(new \DateTimeZone('GMT'))->format('D, d M Y H:i:s').' GMT');
         $response->headers->set('Cache-Control', 'private, no-transform, no-store');
+        $response->headers->set('X-Accel-Buffering', 'no');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('Accept-Ranges', $supportsRanges ? 'bytes' : 'none');
 
         if ($withDisposition) {
             $fileName = $resource->getFileName();
             $fallback = preg_replace('/[^A-Za-z0-9._-]+/', '_', $fileName) ?: 'download.bin';
+            $mode = $disposition === HeaderUtils::DISPOSITION_INLINE
+                ? HeaderUtils::DISPOSITION_INLINE
+                : HeaderUtils::DISPOSITION_ATTACHMENT;
             $response->headers->set(
                 'Content-Disposition',
-                HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $fileName, $fallback),
+                HeaderUtils::makeDisposition($mode, $fileName, $fallback),
             );
         }
     }

@@ -1,0 +1,17 @@
+; Example only. This file is not an active pool.
+; request_terminate_timeout = 0 lets set_time_limit(0) in RangeStreamResponder run a long GET.
+; A shorter proxy timeout is acceptable: the client resumes with Range and the US-03 lease stays valid.
+; output_buffering must stay 0 so flush() reaches the web server.
+; memory_limit stays 1024M because uploads share this pool. A download response must stay well under 32 MiB.
+
+[www]
+pm = dynamic
+pm.max_children = 20
+pm.start_servers = 4
+pm.min_spare_servers = 2
+pm.max_spare_servers = 8
+
+request_terminate_timeout = 0
+php_admin_value[output_buffering] = 0
+php_admin_value[memory_limit] = 1024M
+php_admin_value[max_execution_time] = 0

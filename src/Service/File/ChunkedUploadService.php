@@ -9,6 +9,7 @@ use App\Service\Admin\ServerDiskSpaceService;
 use App\Service\Audit\UploadDiagnosticLogger;
 use App\Service\Infrastructure\RuntimePermissionFailure;
 use App\Service\Share\FolderTreeService;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
@@ -22,7 +23,7 @@ final class ChunkedUploadService
 
     private const PART_SUFFIX = '.part';
 
-    private const SESSION_TTL_SECONDS = 86400;
+    private const SESSION_TTL_SECONDS = OpsRetention::RUNNING_SESSION_SECONDS;
 
     public function __construct(
         private readonly FolderTreeService $folderTreeService,
@@ -34,6 +35,8 @@ final class ChunkedUploadService
         private readonly int $chunkBytesFallback = 1048576,
         private readonly int $chunkBytesMin = 262144,
         private readonly int $chunkTimeBudgetMs = 25000,
+        #[Autowire(lazy: true)]
+        private readonly ?ChunkUploadOpsService $chunkUploadOpsService = null,
     ) {
     }
 
@@ -68,7 +71,7 @@ final class ChunkedUploadService
     ): array {
         $this->purgeExpiredForOwner($ownerUserId);
         if ($previousUploadId !== null && preg_match('/^[a-f0-9]{32}$/', $previousUploadId)) {
-            $this->abortSession($ownerUserId, $previousUploadId);
+            $this->cancelSupersededSession($ownerUserId, $previousUploadId);
         } else {
             $previousUploadId = null;
         }
@@ -78,7 +81,7 @@ final class ChunkedUploadService
             'folder_retain_id' => $folderRetainId,
             'fallback' => $fallback ? 1 : 0,
         ];
-        if ($previousUploadId !== null && $previousUploadId !== '') {
+        if ($previousUploadId !== null) {
             $sessionCtx['previous_upload_id'] = $previousUploadId;
         }
         try {
@@ -228,7 +231,7 @@ final class ChunkedUploadService
             $written = fwrite($out, $append);
             if ($written === false || $written !== $len) {
                 $last = error_get_last();
-                $lastMessage = is_array($last) ? (string) ($last['message'] ?? '') : '';
+                $lastMessage = is_array($last) ? (string) $last['message'] : '';
                 $code = RuntimePermissionFailure::matches(new \RuntimeException($lastMessage))
                     ? RuntimePermissionFailure::EXCEPTION
                     : 'chunk_upload.append_failed';
@@ -368,12 +371,242 @@ final class ChunkedUploadService
      * @date 2026-05-03
      * @author Stephane H.
      */
-    private function purgeExpiredForOwner(int $ownerUserId): void
+    /**
+     * @brief Purge abandoned chunk upload sessions for one owner.
+     * @param int $ownerUserId Owner id.
+     * @return array{removed: int, errors: int}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function purgeExpiredForOwner(int $ownerUserId): array
+    {
+        if ($this->chunkUploadOpsService !== null) {
+            return $this->chunkUploadOpsService->purgeExpiredActiveSessionsForOwner($ownerUserId);
+        }
+
+        return $this->purgeExpiredSessionsWithoutSnapshot($ownerUserId);
+    }
+
+    /**
+     * @brief Purge abandoned chunk sessions for every owner directory.
+     * @return array{removed: int, errors: int, owners: int}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function purgeExpiredGlobally(): array
+    {
+        $removed = 0;
+        $errors = 0;
+        $owners = 0;
+        $root = $this->chunkUploadRootDir();
+        if (!is_dir($root)) {
+            return ['removed' => 0, 'errors' => 0, 'owners' => 0];
+        }
+        foreach (scandir($root) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..' || !ctype_digit($entry)) {
+                continue;
+            }
+            ++$owners;
+            $chunk = $this->purgeExpiredForOwner((int) $entry);
+            $removed += $chunk['removed'];
+            $errors += $chunk['errors'];
+        }
+
+        return ['removed' => $removed, 'errors' => $errors, 'owners' => $owners];
+    }
+
+    /**
+     * @brief List in-progress chunk sessions as OPS chunk_upload tasks for one owner.
+     * @param int $ownerUserId Owner id.
+     * @return list<array<string, mixed>>
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function listActiveOpsForOwner(int $ownerUserId): array
+    {
+        $this->purgeExpiredForOwner($ownerUserId);
+        $dir = $this->sessionBaseDir($ownerUserId);
+        if (!is_dir($dir)) {
+            return [];
+        }
+        $out = [];
+        foreach (glob($dir.'/*'.self::META_SUFFIX) ?: [] as $metaFile) {
+            $uploadId = basename($metaFile, self::META_SUFFIX);
+            if (!$this->isValidUploadId($uploadId)) {
+                continue;
+            }
+            $raw = @file_get_contents($metaFile);
+            if (!is_string($raw)) {
+                continue;
+            }
+            try {
+                /** @var array<string, mixed> $meta */
+                $meta = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                continue;
+            }
+            if ((int) ($meta['owner_user_id'] ?? 0) !== $ownerUserId) {
+                continue;
+            }
+            if ($this->chunkUploadOpsService !== null
+                && $this->chunkUploadOpsService->hasTerminalSnapshot($ownerUserId, $uploadId)) {
+                continue;
+            }
+            $mtime = (int) (@filemtime($metaFile) ?: 0);
+            $out[] = $this->toActiveOperationArray($uploadId, $meta, $mtime);
+        }
+        usort(
+            $out,
+            static fn (array $a, array $b): int => ((int) ($b['updatedAt'] ?? 0)) <=> ((int) ($a['updatedAt'] ?? 0)),
+        );
+
+        return $out;
+    }
+
+    /**
+     * @brief Map live chunk session meta to the OPS task contract.
+     * @param string $uploadId Upload session id.
+     * @param array<string, mixed> $meta Session meta.
+     * @param int $updatedAt Last meta file mtime.
+     * @return array<string, mixed>
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function toActiveOperationArray(string $uploadId, array $meta, int $updatedAt = 0): array
+    {
+        $total = (int) ($meta['expected_bytes'] ?? 0);
+        $done = (int) ($meta['received_bytes'] ?? 0);
+        $percent = $total > 0 ? (int) min(100, floor(($done / $total) * 100)) : 0;
+        $label = trim((string) ($meta['display_name'] ?? ''));
+        if ($label === '') {
+            $label = 'upload';
+        }
+        $createdAt = (int) ($meta['created_at'] ?? 0);
+        if ($updatedAt < 1) {
+            $updatedAt = $createdAt > 0 ? $createdAt : time();
+        }
+        $status = ($done <= 0 && $total > 0) ? 'pending' : 'running';
+
+        return [
+            'taskId' => $uploadId,
+            'type' => ChunkUploadOpsService::TYPE,
+            'status' => $status,
+            'label' => $label,
+            'phaseKey' => 'files.ops.phase.upload',
+            'doneBytes' => $done,
+            'totalBytes' => $total,
+            'percent' => $percent,
+            'progressKnown' => true,
+            'cancelSupported' => true,
+            'modalKey' => 'files_upload',
+            'errorKey' => null,
+            'notified' => false,
+            'createdAt' => $createdAt,
+            'updatedAt' => $updatedAt,
+            'finishedAt' => null,
+            'payload' => [
+                'uploadId' => $uploadId,
+                'encryptTaskId' => null,
+                'folderRetainId' => (int) ($meta['folder_retain_id'] ?? 0),
+                'correlationKey' => $uploadId,
+            ],
+        ];
+    }
+
+    /**
+     * @param string $uploadId Upload id.
+     * @return bool
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function isValidUploadId(string $uploadId): bool
+    {
+        return $uploadId !== '' && (bool) preg_match('/^[a-f0-9]{32}$/', $uploadId);
+    }
+
+    /**
+     * @brief Cancel a superseded session with a terminal OPS snapshot when lifecycle service is wired.
+     * @param int $ownerUserId Owner id.
+     * @param string $uploadId Prior upload id.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    /**
+     * @brief Cancel an active chunk session and commit cancelled OPS snapshot (E5.8).
+     * @param int $ownerUserId Owner id.
+     * @param string $uploadId Upload session id (32 hex).
+     * @return array<string, mixed> Public OPS task row.
+     * @throws \RuntimeException When lifecycle service missing, invalid id, or no active session.
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function cancelActiveUploadForOwner(int $ownerUserId, string $uploadId): array
+    {
+        if (!$this->isValidUploadId($uploadId)) {
+            throw new \RuntimeException('chunk_upload.chunk_invalid');
+        }
+        if ($this->chunkUploadOpsService === null) {
+            throw new \RuntimeException('chunk_upload.storage_failed');
+        }
+        if ($this->chunkUploadOpsService->hasTerminalSnapshot($ownerUserId, $uploadId)) {
+            $existing = $this->chunkUploadOpsService->loadSnapshot($ownerUserId, $uploadId);
+            if ($existing === null) {
+                throw new \RuntimeException('chunk_upload.session_not_found');
+            }
+
+            return $this->chunkUploadOpsService->toOperationArray($uploadId, $existing);
+        }
+        if ($this->loadMeta($ownerUserId, $uploadId) === null) {
+            throw new \RuntimeException('chunk_upload.session_not_found');
+        }
+
+        try {
+            return $this->chunkUploadOpsService->transitionActiveToCancelled(
+                $ownerUserId,
+                $uploadId,
+                ['error_key' => ChunkUploadOpsService::ERROR_KEY_DEFAULT_CANCELLED],
+                true,
+            );
+        } catch (\InvalidArgumentException $e) {
+            throw new \RuntimeException('chunk_upload.session_not_found', 0, $e);
+        }
+    }
+
+    private function cancelSupersededSession(int $ownerUserId, string $uploadId): void
+    {
+        if ($this->chunkUploadOpsService !== null) {
+            try {
+                $this->chunkUploadOpsService->transitionActiveToCancelled(
+                    $ownerUserId,
+                    $uploadId,
+                    ['error_key' => ChunkUploadOpsService::ERROR_KEY_SUPERSEDED],
+                    true,
+                );
+
+                return;
+            } catch (\Throwable) {
+                // Fall back to raw session cleanup when snapshot commit fails.
+            }
+        }
+        $this->abortSession($ownerUserId, $uploadId);
+    }
+
+    /**
+     * @brief Legacy abandon purge without OPS snapshot (tests without DI graph only).
+     * @param int $ownerUserId Owner id.
+     * @return array{removed: int, errors: int}
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function purgeExpiredSessionsWithoutSnapshot(int $ownerUserId): array
     {
         $dir = $this->sessionBaseDir($ownerUserId);
         if (!is_dir($dir)) {
-            return;
+            return ['removed' => 0, 'errors' => 0];
         }
+        $removed = 0;
+        $errors = 0;
         $now = time();
         $globbed = glob($dir.'/*.json');
         $metaFiles = \is_array($globbed) ? $globbed : [];
@@ -386,15 +619,23 @@ final class ChunkedUploadService
                 /** @var array<string, mixed> $m */
                 $m = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
                 $created = (int) ($m['created_at'] ?? 0);
-                if ($created > 0 && ($now - $created) > self::SESSION_TTL_SECONDS) {
-                    $base = substr($metaFile, 0, -strlen(self::META_SUFFIX));
-                    @unlink($metaFile);
-                    @unlink($base.self::PART_SUFFIX);
+                if ($created < 1 || ($now - $created) <= self::SESSION_TTL_SECONDS) {
+                    continue;
+                }
+                $base = substr($metaFile, 0, -strlen(self::META_SUFFIX));
+                $okMeta = @unlink($metaFile);
+                $okPart = @unlink($base.self::PART_SUFFIX);
+                if ($okMeta || $okPart) {
+                    ++$removed;
+                } else {
+                    ++$errors;
                 }
             } catch (\JsonException) {
                 continue;
             }
         }
+
+        return ['removed' => $removed, 'errors' => $errors];
     }
 
     /**
@@ -550,7 +791,7 @@ final class ChunkedUploadService
             return 0;
         }
         $n = (int) $matches[1];
-        $unit = strtoupper($matches[2] ?? '');
+        $unit = strtoupper($matches[2]);
 
         return match ($unit) {
             'G' => $n * 1024 * 1024 * 1024,

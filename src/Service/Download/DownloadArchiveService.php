@@ -179,6 +179,33 @@ final class DownloadArchiveService
      */
     public function createFromFiles(User $actor, Folder $folder, array $files, string $kind = DownloadArchive::KIND_SHARED_FOLDER): DownloadArchive
     {
+        return $this->persistFolderFiles(
+            $folder,
+            $files,
+            DownloadGrantService::ACTOR_USER,
+            (string) $actor->getId(),
+            $kind,
+        );
+    }
+
+    /**
+     * @brief Persist a folder ZIP for one actor.
+     * @param Folder $folder Root folder.
+     * @param list<SharedFile> $files Authorized files.
+     * @param string $actorType Actor type.
+     * @param string $actorId Actor identifier.
+     * @param string $kind Archive kind.
+     * @return DownloadArchive
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function persistFolderFiles(
+        Folder $folder,
+        array $files,
+        string $actorType,
+        string $actorId,
+        string $kind,
+    ): DownloadArchive {
         $usedEntryNames = [];
         $entries = [];
         $payloadBytes = 0;
@@ -211,12 +238,57 @@ final class DownloadArchiveService
             $entries,
             0,
             $payloadBytes,
-            DownloadGrantService::ACTOR_USER,
-            (string) $actor->getId(),
+            $actorType,
+            $actorId,
             (int) $folder->getOwnerUserId(),
             $kind,
             $zipLabel,
         );
+    }
+
+    /**
+     * @brief Create a virtual ZIP of the active public files under a folder.
+     * @param Folder $folder Public folder root.
+     * @param string $challengeId Verified public challenge identifier.
+     * @return DownloadArchive
+     * @throws \RuntimeException When the folder is empty or exceeds archive limits.
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function createFromPublicFolder(Folder $folder, string $challengeId): DownloadArchive
+    {
+        $ownerId = (int) $folder->getOwnerUserId();
+        $files = [];
+        foreach ($this->folderTreeService->collectSubtreeFolders($ownerId, $folder) as $subFolder) {
+            $rows = $this->sharedFileRepository->findBy([
+                'ownerUserId' => $ownerId,
+                'folder' => $subFolder,
+            ]);
+            foreach ($rows as $file) {
+                if ($file instanceof SharedFile && $file->isPublicShareActive()) {
+                    $files[] = $file;
+                }
+            }
+        }
+        if ($files === []) {
+            throw new \RuntimeException('download.public_folder.zip_empty');
+        }
+
+        try {
+            return $this->persistFolderFiles(
+                $folder,
+                $files,
+                DownloadGrantService::ACTOR_PUBLIC_CHALLENGE,
+                $challengeId,
+                DownloadArchive::KIND_PUBLIC_FOLDER,
+            );
+        } catch (\RuntimeException $e) {
+            throw new \RuntimeException(match ($e->getMessage()) {
+                'download.archive_too_large' => 'download.public_folder.zip_limit_bytes',
+                'download.archive_too_many_entries' => 'download.public_folder.zip_limit_files',
+                default => $e->getMessage(),
+            }, 0, $e);
+        }
     }
 
     /**

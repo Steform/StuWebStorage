@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Download;
 
 use App\Service\File\FileEncryptionService;
+use App\Service\File\V2SegmentIndex;
 use App\Service\File\V2SegmentIndexService;
 
 /**
@@ -18,14 +19,12 @@ final class EncryptedRangeReader
      * @brief Construct range reader.
      * @param FileEncryptionService $fileEncryptionService Encryption helpers.
      * @param V2SegmentIndexService $segmentIndexService Segment index sidecars.
-     * @param int $lazyIndexMaxBytes Max size for on-demand index build.
      * @date 2026-11-02
      * @author Stephane H.
      */
     public function __construct(
         private readonly FileEncryptionService $fileEncryptionService,
         private readonly V2SegmentIndexService $segmentIndexService,
-        private readonly int $lazyIndexMaxBytes = 1073741824,
     ) {
     }
 
@@ -42,11 +41,11 @@ final class EncryptedRangeReader
     }
 
     /**
-     * @brief Ensure a segment index exists for v2 storage (lazy build under size threshold).
+     * @brief Require a valid segment index before any CVF2 byte is read.
      * @param string $storagePath Encrypted path.
      * @param int $plainTotal Declared plaintext size.
      * @return void
-     * @throws \RuntimeException When index is missing and too large to build lazily.
+     * @throws \RuntimeException When PHP is 32-bit or the sidecar is missing, corrupt, or disagrees with the file.
      * @date 2026-11-02
      * @author Stephane H.
      */
@@ -55,16 +54,26 @@ final class EncryptedRangeReader
         if (!$this->fileEncryptionService->isV2StorageFormat($storagePath)) {
             return;
         }
-
-        if ($this->segmentIndexService->loadIndex($storagePath) !== null) {
-            return;
+        if (PHP_INT_SIZE !== 8) {
+            throw new \RuntimeException('download.php_int_32');
         }
 
-        if ($plainTotal > $this->lazyIndexMaxBytes) {
+        try {
+            $index = $this->segmentIndexService->loadIndex($storagePath);
+        } catch (\RuntimeException $e) {
+            if ($e->getMessage() === 'file.encryption.index_corrupt') {
+                throw new \RuntimeException('download.index_corrupt', 0, $e);
+            }
+            throw $e;
+        }
+        if (!$index instanceof V2SegmentIndex) {
             throw new \RuntimeException('download.index_missing');
         }
 
-        $this->segmentIndexService->buildIndexIfMissing($storagePath, false);
+        $headerTotal = $this->fileEncryptionService->readV2PlainTotalFromStorage($storagePath);
+        if ($index->plainTotal !== $plainTotal || $index->plainTotal !== $headerTotal) {
+            throw new \RuntimeException('download.index_corrupt');
+        }
     }
 
     /**
@@ -86,22 +95,27 @@ final class EncryptedRangeReader
         if (!$this->fileEncryptionService->isV2StorageFormat($storagePath)) {
             throw new \RuntimeException('file.encryption.range_v2_only');
         }
+        if (PHP_INT_SIZE !== 8) {
+            throw new \RuntimeException('download.php_int_32');
+        }
 
         $handle = CallbackWriteStream::open($sink);
         try {
-            $index = $this->segmentIndexService->loadIndex($storagePath);
-            if ($index !== null) {
-                return $this->fileEncryptionService->streamDecryptStorageRangeFromIndex(
-                    $storagePath,
-                    $index,
-                    $plainStart,
-                    $plainLength,
-                    $handle,
-                );
+            try {
+                $index = $this->segmentIndexService->loadIndex($storagePath);
+            } catch (\RuntimeException $e) {
+                if ($e->getMessage() === 'file.encryption.index_corrupt') {
+                    throw new \RuntimeException('download.index_corrupt', 0, $e);
+                }
+                throw $e;
+            }
+            if (!$index instanceof V2SegmentIndex) {
+                throw new \RuntimeException('download.index_missing');
             }
 
-            return $this->fileEncryptionService->streamDecryptStorageRangeToHandle(
+            return $this->fileEncryptionService->streamDecryptStorageRangeFromIndex(
                 $storagePath,
+                $index,
                 $plainStart,
                 $plainLength,
                 $handle,

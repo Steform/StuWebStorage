@@ -48,6 +48,7 @@ security:
     - { path: ^/logout, roles: PUBLIC_ACCESS }
     - { path: ^/p/, roles: PUBLIC_ACCESS }
     - { path: ^/download/public, roles: PUBLIC_ACCESS }
+    - { path: ^/dl, roles: PUBLIC_ACCESS }
     - { path: ^/files, roles: ROLE_USER }
     - { path: ^/bug-report, roles: ROLE_USER }
     - { path: ^/admin, roles: ROLE_ADMIN }

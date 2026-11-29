@@ -17,6 +17,40 @@ use Twig\Loader\ArrayLoader;
 
 class BugReportAdminControllerTest extends TestCase
 {
+    private string $screenshotProjectDir;
+
+    protected function setUp(): void
+    {
+        $this->screenshotProjectDir = sys_get_temp_dir().'/bug-report-phpunit-'.bin2hex(random_bytes(4));
+        mkdir($this->screenshotProjectDir.'/var/bug-reports', 0775, true);
+    }
+
+    protected function tearDown(): void
+    {
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($this->screenshotProjectDir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($iterator as $fileInfo) {
+            if ($fileInfo->isDir()) {
+                rmdir($fileInfo->getPathname());
+            } else {
+                unlink($fileInfo->getPathname());
+            }
+        }
+        @rmdir($this->screenshotProjectDir);
+        parent::tearDown();
+    }
+
+    /**
+     * @return BugReportScreenshotStorage
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function makeScreenshotStorage(): BugReportScreenshotStorage
+    {
+        return new BugReportScreenshotStorage($this->screenshotProjectDir);
+    }
     /**
      * @brief Ensure admin listing renders existing bug reports.
      * @param void No input parameter.
@@ -38,7 +72,7 @@ class BugReportAdminControllerTest extends TestCase
         $security = $this->createMock(Security::class);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $csrfTokenManager->method('getToken')->willReturn(new CsrfToken('id', 'token'));
-        $screenshotStorage = $this->createMock(BugReportScreenshotStorage::class);
+        $screenshotStorage = $this->makeScreenshotStorage();
         $controller = new BugReportAdminController($repository, $screenshotStorage, $security, $csrfTokenManager);
         $twig = new Environment(new ArrayLoader([
             'admin/bug_reports/index.html.twig' => '{{ reports|length }}',
@@ -71,7 +105,7 @@ class BugReportAdminControllerTest extends TestCase
         $security->method('getUser')->willReturn($resolver);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $csrfTokenManager->method('isTokenValid')->willReturn(true);
-        $screenshotStorage = $this->createMock(BugReportScreenshotStorage::class);
+        $screenshotStorage = $this->makeScreenshotStorage();
         $controller = new BugReportAdminController($repository, $screenshotStorage, $security, $csrfTokenManager);
 
         $response = $controller->updateStatus(Request::create('/admin/bug-reports/10/status', 'POST', [
@@ -105,7 +139,7 @@ class BugReportAdminControllerTest extends TestCase
         $security->method('getUser')->willReturn($admin);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $csrfTokenManager->method('isTokenValid')->willReturn(true);
-        $screenshotStorage = $this->createMock(BugReportScreenshotStorage::class);
+        $screenshotStorage = $this->makeScreenshotStorage();
         $controller = new BugReportAdminController($repository, $screenshotStorage, $security, $csrfTokenManager);
 
         $response = $controller->archive(Request::create('/admin/bug-reports/10/archive', 'POST', [
@@ -139,7 +173,7 @@ class BugReportAdminControllerTest extends TestCase
         $security->method('getUser')->willReturn($admin);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $csrfTokenManager->method('isTokenValid')->willReturn(true);
-        $screenshotStorage = $this->createMock(BugReportScreenshotStorage::class);
+        $screenshotStorage = $this->makeScreenshotStorage();
         $controller = new BugReportAdminController($repository, $screenshotStorage, $security, $csrfTokenManager);
 
         $response = $controller->archive(Request::create('/admin/bug-reports/10/archive', 'POST', [
@@ -167,8 +201,7 @@ class BugReportAdminControllerTest extends TestCase
 
         $repository = $this->createMock(BugReportRepository::class);
         $repository->method('find')->with(10)->willReturn($report);
-        $screenshotStorage = $this->createMock(BugReportScreenshotStorage::class);
-        $screenshotStorage->method('getAbsolutePath')->with($report)->willReturn(null);
+        $screenshotStorage = $this->makeScreenshotStorage();
         $security = $this->createMock(Security::class);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $controller = new BugReportAdminController($repository, $screenshotStorage, $security, $csrfTokenManager);
@@ -192,14 +225,12 @@ class BugReportAdminControllerTest extends TestCase
         $this->setBugReportId($report, 10);
         $report->attachScreenshot('var/bug-reports/10.jpg', 'image/jpeg', 4);
 
-        $tempFile = tempnam(sys_get_temp_dir(), 'bug-report-screenshot-');
-        self::assertIsString($tempFile);
-        file_put_contents($tempFile, 'fake');
+        $absolutePath = $this->screenshotProjectDir.'/var/bug-reports/10.jpg';
+        file_put_contents($absolutePath, 'fake');
 
         $repository = $this->createMock(BugReportRepository::class);
         $repository->method('find')->with(10)->willReturn($report);
-        $screenshotStorage = $this->createMock(BugReportScreenshotStorage::class);
-        $screenshotStorage->method('getAbsolutePath')->with($report)->willReturn($tempFile);
+        $screenshotStorage = $this->makeScreenshotStorage();
         $security = $this->createMock(Security::class);
         $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
         $controller = new BugReportAdminController($repository, $screenshotStorage, $security, $csrfTokenManager);
@@ -209,7 +240,6 @@ class BugReportAdminControllerTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('image/jpeg', $response->headers->get('Content-Type'));
 
-        @unlink($tempFile);
     }
 
     /**

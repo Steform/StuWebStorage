@@ -1,19 +1,15 @@
 {% set currentLocale = currentLocale|default(app.request.locale|default('fr')) %}
-<nav class="navbar navbar-expand-lg border-bottom bg-body-tertiary shadow-sm">
-    <div class="container-fluid px-3">
-        <a class="navbar-brand d-flex align-items-center gap-2 fw-semibold" href="{{ path('app_home') }}">
-            <i class="bi bi-cloud-arrow-up-fill text-primary" aria-hidden="true"></i>
-            <span>{{ storage_site_title() }}</span>
+<nav class="navbar navbar-expand-lg border-bottom bg-body-tertiary shadow-sm storage-nav">
+    <div class="container-fluid px-3 storage-nav__inner">
+        <a class="navbar-brand d-flex align-items-center gap-2 fw-semibold storage-nav__brand" href="{{ path('app_home') }}">
+            <i class="bi bi-cloud-arrow-up-fill text-primary flex-shrink-0" aria-hidden="true"></i>
+            <span class="storage-nav__title">{{ storage_site_title() }}</span>
         </a>
-        {% if app.user and is_granted('ROLE_SHARE') %}
-        <ul class="navbar-nav flex-row align-items-center me-2 mb-0 ops-center-nav">
-            {% include 'components/_operations_center_nav.html.twig' %}
-        </ul>
-        {% endif %}
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#storageNavCollapse" aria-controls="storageNavCollapse" aria-expanded="false" aria-label="Menu">
+        {% include 'components/_operations_center_nav.html.twig' %}
+        <button class="navbar-toggler storage-nav__toggler" type="button" data-bs-toggle="collapse" data-bs-target="#storageNavCollapse" aria-controls="storageNavCollapse" aria-expanded="false" aria-label="Menu">
             <span class="navbar-toggler-icon"></span>
         </button>
-        <div class="collapse navbar-collapse" id="storageNavCollapse">
+        <div class="collapse navbar-collapse storage-nav__menu" id="storageNavCollapse">
             <ul class="navbar-nav ms-auto align-items-lg-center gap-lg-2">
                 {% if app.user %}
                     {% if is_granted('ROLE_SHARE') %}

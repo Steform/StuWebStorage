@@ -7,23 +7,30 @@ namespace App\Tests\Functional\Files;
 use App\Entity\User;
 use App\Repository\UserRepository;
 use App\Service\Admin\AdminGodviewSessionStateService;
-use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Session\Session;
-use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
-use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\HttpKernel\KernelEvents;
-use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
-use Symfony\Component\Security\Http\Authenticator\Token\PostAuthenticationToken;
+use App\Tests\Stub\TestUserProvider;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
  * @brief Contract and HTTP checks for bare /admin/files session memory and fallback all-users redirect.
  * @date 2026-05-04
  * @author Stephane H.
  */
-final class AdminGodviewDefaultScopeContractTest extends KernelTestCase
+final class AdminGodviewDefaultScopeContractTest extends WebTestCase
 {
+    /**
+     * @brief Reset in-memory test users between scenarios.
+     *
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    protected function tearDown(): void
+    {
+        TestUserProvider::reset();
+        parent::tearDown();
+    }
+
     /**
      * @brief Read repository file contents as a raw string.
      * @param string $relativePath Path relative to repository root.
@@ -70,54 +77,17 @@ final class AdminGodviewDefaultScopeContractTest extends KernelTestCase
     }
 
     /**
-     * @brief Skip DB when unreachable; bare /admin/files with empty session must 302 to all-users scope.
+     * @brief Bare /admin/files with empty session must 302 to all-users scope.
      * @return void
      * @date 2026-05-04
      * @author Stephane H.
      */
     public function testBareAdminFilesRedirectsToAllUsersWhenNoSessionMemory(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $adminUser = null;
-        foreach ($userRepository->findAll() as $candidate) {
-            if (\in_array('ROLE_ADMIN', $candidate->getRoles(), true)) {
-                $adminUser = $candidate;
-                break;
-            }
-        }
-        if (!$adminUser instanceof User) {
-            self::markTestSkipped('No persisted ROLE_ADMIN user in database for godview HTTP redirect test.');
-        }
-
-        $token = new PostAuthenticationToken($adminUser, 'main', $adminUser->getRoles());
-        $container->get(TokenStorageInterface::class)->setToken($token);
-
-        $kernel = $container->get(HttpKernelInterface::class);
-        /** @var EventDispatcherInterface $dispatcher */
-        $dispatcher = $container->get(EventDispatcherInterface::class);
-        $dispatcher->addListener(KernelEvents::REQUEST, function () use ($token, $container): void {
-            $container->get(TokenStorageInterface::class)->setToken($token);
-        }, 300);
-
-        $request = Request::create('/admin/files', 'GET');
-        $session = new Session(new MockArraySessionStorage());
-        $session->start();
-        $request->setSession($session);
-
-        $response = $kernel->handle($request);
-
-        if ($response->getStatusCode() === 302 && str_contains((string) $response->headers->get('Location'), '/login')) {
-            self::markTestSkipped('Kernel HTTP stack did not keep programmatic admin token for this request.');
-        }
+        $client = static::createClient();
+        $this->login($client, $this->requirePersistedUser(['ROLE_ADMIN']));
+        $client->request('GET', '/admin/files');
+        $response = $client->getResponse();
 
         self::assertSame(302, $response->getStatusCode());
         $location = (string) $response->headers->get('Location');
@@ -133,56 +103,21 @@ final class AdminGodviewDefaultScopeContractTest extends KernelTestCase
      */
     public function testBareAdminFilesRedirectsToRememberedSubjectWhenSessionPrimed(): void
     {
-        try {
-            self::bootKernel();
-            $connection = static::getContainer()->get('doctrine.dbal.default_connection');
-            $connection->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $adminUser = null;
-        foreach ($userRepository->findAll() as $candidate) {
-            if (\in_array('ROLE_ADMIN', $candidate->getRoles(), true)) {
-                $adminUser = $candidate;
-                break;
-            }
-        }
-        if (!$adminUser instanceof User) {
-            self::markTestSkipped('No persisted ROLE_ADMIN user in database for godview memory redirect test.');
-        }
+        $client = static::createClient();
+        $adminUser = $this->requirePersistedUser(['ROLE_ADMIN']);
         $subjectId = (int) $adminUser->getId();
-        if ($subjectId < 1) {
-            self::markTestSkipped('Admin user has no persisted id.');
-        }
+        self::assertGreaterThan(0, $subjectId);
+        $this->login($client, $adminUser);
 
-        $token = new PostAuthenticationToken($adminUser, 'main', $adminUser->getRoles());
-        $container->get(TokenStorageInterface::class)->setToken($token);
-
-        $session = new Session(new MockArraySessionStorage());
-        $session->start();
+        $session = $client->getSession();
+        self::assertNotNull($session);
         /** @var AdminGodviewSessionStateService $godviewState */
-        $godviewState = $container->get(AdminGodviewSessionStateService::class);
+        $godviewState = static::getContainer()->get(AdminGodviewSessionStateService::class);
         $godviewState->rememberState($session, 'owner', 'user', $subjectId, $subjectId, null);
+        $session->save();
 
-        $kernel = $container->get(HttpKernelInterface::class);
-        /** @var EventDispatcherInterface $dispatcher */
-        $dispatcher = $container->get(EventDispatcherInterface::class);
-        $dispatcher->addListener(KernelEvents::REQUEST, function () use ($token, $container): void {
-            $container->get(TokenStorageInterface::class)->setToken($token);
-        }, 300);
-
-        $request = Request::create('/admin/files', 'GET');
-        $request->setSession($session);
-
-        $response = $kernel->handle($request);
-
-        if ($response->getStatusCode() === 302 && str_contains((string) $response->headers->get('Location'), '/login')) {
-            self::markTestSkipped('Kernel HTTP stack did not keep programmatic admin token for this request.');
-        }
+        $client->request('GET', '/admin/files');
+        $response = $client->getResponse();
 
         self::assertSame(302, $response->getStatusCode());
         $location = (string) $response->headers->get('Location');
@@ -199,48 +134,65 @@ final class AdminGodviewDefaultScopeContractTest extends KernelTestCase
      */
     public function testPartialAdminFilesDoesNotRedirectForOmittedAdminViewScope(): void
     {
-        try {
-            self::bootKernel();
-            static::getContainer()->get('doctrine.dbal.default_connection')->executeQuery('SELECT 1');
-        } catch (\Throwable $e) {
-            self::markTestSkipped('Database unavailable: '.$e->getMessage());
-        }
-
-        $container = static::getContainer();
-        /** @var UserRepository $userRepository */
-        $userRepository = $container->get(UserRepository::class);
-        $adminUser = null;
-        foreach ($userRepository->findAll() as $candidate) {
-            if (\in_array('ROLE_ADMIN', $candidate->getRoles(), true)) {
-                $adminUser = $candidate;
-                break;
-            }
-        }
-        if (!$adminUser instanceof User) {
-            self::markTestSkipped('No persisted ROLE_ADMIN user in database for godview partial test.');
-        }
-
-        $token = new PostAuthenticationToken($adminUser, 'main', $adminUser->getRoles());
-        $container->get(TokenStorageInterface::class)->setToken($token);
-
-        $kernel = $container->get(HttpKernelInterface::class);
-        /** @var EventDispatcherInterface $dispatcher */
-        $dispatcher = $container->get(EventDispatcherInterface::class);
-        $dispatcher->addListener(KernelEvents::REQUEST, function () use ($token, $container): void {
-            $container->get(TokenStorageInterface::class)->setToken($token);
-        }, 300);
-
-        $request = Request::create('/admin/files', 'GET', ['partial' => '1']);
-        $session = new Session(new MockArraySessionStorage());
-        $session->start();
-        $request->setSession($session);
-
-        $response = $kernel->handle($request);
-
-        if ($response->getStatusCode() === 302 && str_contains((string) $response->headers->get('Location'), '/login')) {
-            self::markTestSkipped('Kernel HTTP stack did not keep programmatic admin token for this request.');
-        }
+        $client = static::createClient();
+        $this->login($client, $this->requirePersistedUser(['ROLE_ADMIN']));
+        $client->request('GET', '/admin/files?partial=1');
+        $response = $client->getResponse();
 
         self::assertNotSame(302, $response->getStatusCode(), 'partial=1 must not 302 for bare admin_view_scope omission');
+    }
+
+    /**
+     * @brief Return one persisted user matching every required role.
+     *
+     * @param string[] $requiredRoles Required role names stored on the user.
+     * @return User
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function requirePersistedUser(array $requiredRoles): User
+    {
+        /** @var UserRepository $userRepository */
+        $userRepository = static::getContainer()->get(UserRepository::class);
+        foreach ($userRepository->findAll() as $candidate) {
+            $roles = $candidate->getRoles();
+            $matches = true;
+            foreach ($requiredRoles as $requiredRole) {
+                if (!\in_array($requiredRole, $roles, true)) {
+                    $matches = false;
+                    break;
+                }
+            }
+            if ($matches) {
+                return $candidate;
+            }
+        }
+
+        self::fail('No persisted user with roles: '.implode(', ', $requiredRoles));
+    }
+
+    /**
+     * @brief Authenticate a detached copy of a persisted user through the test firewall.
+     *
+     * @param KernelBrowser $client HTTP client.
+     * @param User $persisted Persisted account.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function login(KernelBrowser $client, User $persisted): void
+    {
+        $user = (new User())
+            ->setEmail($persisted->getEmail())
+            ->setPseudonym($persisted->getPseudonym())
+            ->setPassword('test')
+            ->setRoles($persisted->getRoles())
+            ->setActive(true)
+            ->setSetupConfirmed(true)
+            ->setTotpEnabled(false);
+        $id = new \ReflectionProperty(User::class, 'id');
+        $id->setValue($user, $persisted->getId());
+        TestUserProvider::register($user);
+        $client->loginUser($user, 'main');
     }
 }

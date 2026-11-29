@@ -49,21 +49,17 @@ final class FilesPreviewStreamEndpointContractTest extends TestCase
         self::assertStringContainsString("'kind' => 'text'", $source);
         self::assertStringContainsString('MAX_TEXT_PREVIEW_BYTES = 20971520', $source);
         self::assertStringContainsString('$streamProfile = self::PREVIEW_STREAM_BY_EXTENSION', $source);
-        self::assertStringContainsString("'Content-Type', \$streamProfile['mime']", $source);
-        self::assertStringContainsString("'Content-Disposition', 'inline;", $source);
-        self::assertStringContainsString('downloadAuditService->create', $source);
+        self::assertStringContainsString('rangeStreamResponder->respond', $source);
+        self::assertStringContainsString('HeaderUtils::DISPOSITION_INLINE', $source);
+        self::assertStringContainsString('$streamProfile[\'mime\']', $source);
+        self::assertStringNotContainsString('downloadAuditService->create', $source);
         self::assertStringContainsString("(\$streamProfile['kind'] ?? '') === 'text'", $source);
         self::assertStringContainsString('$sharedFile->getByteSize() > self::MAX_TEXT_PREVIEW_BYTES', $source);
         self::assertStringContainsString("Response::HTTP_REQUEST_ENTITY_TOO_LARGE", $source);
         self::assertStringContainsString("'X-Content-Type-Options', 'nosniff'", $source);
         self::assertStringContainsString("'Cache-Control', 'private, max-age=0, no-store'", $source);
         self::assertStringContainsString("methods: ['GET', 'HEAD']", $source);
-        self::assertStringContainsString('HttpByteRange::tryFromRequest', $source);
-        self::assertStringContainsString('streamDecryptStorageRangeToStdout', $source);
-        self::assertStringContainsString("'Accept-Ranges', 'bytes'", $source);
-        self::assertStringContainsString('HTTP_PARTIAL_CONTENT', $source);
-        self::assertStringContainsString('HTTP_REQUESTED_RANGE_NOT_SATISFIABLE', $source);
-        self::assertStringContainsString('$hasRangeHeader', $source);
-        self::assertStringContainsString("['video', 'audio', 'pdf']", $source);
+        self::assertStringNotContainsString('$hasRangeHeader', $source);
+        self::assertStringNotContainsString('$rangeEnabled', $source);
     }
 }

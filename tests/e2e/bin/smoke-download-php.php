@@ -68,7 +68,7 @@ $expectedCrc = (int) hexdec(hash_final($crc));
 
 $enc = new FileEncryptionService($key);
 $index = new V2SegmentIndexService($enc);
-$reader = new EncryptedRangeReader($enc, $index, 1073741824);
+$reader = new EncryptedRangeReader($enc, $index);
 
 echo "Encrypting...\n";
 $fingerprints = $enc->encryptPlainFileToV2Storage($plainPath, $cipherPath);

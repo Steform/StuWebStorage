@@ -46,7 +46,7 @@ final class UploadGatewayTimeoutContractTest extends TestCase
         self::assertStringContainsString('TICK_PLAIN_BUDGET = 8388608', $job);
 
         $controller = $this->readSource('src/Controller/FilesController.php');
-        self::assertStringContainsString('createFromUploadSession($ownerId, $uploadId, $maxUploadBytes)', $controller);
+        self::assertStringContainsString('uploadFinalizeOrchestrationService->finalizeAndStartEncrypt($ownerId, $uploadId, $maxUploadBytes)', $controller);
         self::assertStringNotContainsString(
             'uploadEncryptJobService->tick($ownerId, (string) $task[\'taskId\'])',
             $controller

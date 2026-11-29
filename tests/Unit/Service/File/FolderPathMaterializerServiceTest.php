@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Service\File;
 
 use App\Entity\Folder;
+use App\Repository\FolderAncestorRepository;
+use App\Repository\FolderRepository;
+use App\Repository\SharedFileRepository;
 use App\Service\File\FolderPathMaterializerService;
+use App\Service\Share\FolderAncestorService;
+use App\Service\Share\FolderTreeService;
+use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -21,14 +27,29 @@ final class FolderPathMaterializerServiceTest extends TestCase
      * @author Stephane H.
      */
     private function buildService(
-        ?\App\Repository\FolderRepository $folderRepository = null,
-        ?\App\Repository\SharedFileRepository $sharedFileRepository = null,
+        ?FolderRepository $folderRepository = null,
+        ?SharedFileRepository $sharedFileRepository = null,
     ): FolderPathMaterializerService {
         return new FolderPathMaterializerService(
-            entityManager: $this->createMock(\Doctrine\ORM\EntityManagerInterface::class),
-            sharedFileRepository: $sharedFileRepository ?? $this->createMock(\App\Repository\SharedFileRepository::class),
-            folderRepository: $folderRepository ?? $this->createMock(\App\Repository\FolderRepository::class),
-            folderAncestorService: $this->createMock(\App\Service\Share\FolderAncestorService::class),
+            entityManager: $this->createMock(EntityManagerInterface::class),
+            sharedFileRepository: $sharedFileRepository ?? $this->createMock(SharedFileRepository::class),
+            folderRepository: $folderRepository ?? $this->createMock(FolderRepository::class),
+            folderAncestorService: $this->buildFolderAncestorService(),
+        );
+    }
+
+    /**
+     * @return FolderAncestorService
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function buildFolderAncestorService(): FolderAncestorService
+    {
+        return new FolderAncestorService(
+            $this->createMock(EntityManagerInterface::class),
+            $this->createMock(FolderAncestorRepository::class),
+            $this->createMock(FolderRepository::class),
+            $this->createMock(FolderTreeService::class),
         );
     }
 

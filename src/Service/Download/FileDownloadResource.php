@@ -77,6 +77,21 @@ final class FileDownloadResource implements DownloadResourceInterface
         return $this->rangeReader->supportsRanges($this->sharedFile->getStoragePath());
     }
 
+    /**
+     * @brief Require a valid CVF2 segment index before the HTTP body starts.
+     * @return void
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    public function prepareForDelivery(): void
+    {
+        $path = $this->sharedFile->getStoragePath();
+        if ($path === '' || !is_readable($path)) {
+            throw new \RuntimeException('download.storage_unreadable');
+        }
+        $this->rangeReader->ensureIndex($path, $this->getSize());
+    }
+
     public function readRange(int $start, int $length, callable $sink): int
     {
         $path = $this->sharedFile->getStoragePath();

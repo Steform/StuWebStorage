@@ -443,15 +443,20 @@ files:
     nav_label: 'Operations center'
     nav_aria: 'Operations center'
     empty: 'No operations in progress'
+    empty_active_with_history: 'No operations in progress; see history below.'
+    empty_history: 'No recently finished operations'
+    section_active: 'In progress'
+    section_history: History
     resume: Resume
+    retry: Retry
+    view: View
     reduce: Reduce
     stay: 'Stay here'
-    hide: Hide
     cancel: 'Cancel operation'
     purge_all: 'Stop all and delete all'
     purge_all_abort: Cancel
     purge_all_confirm_title: 'Stop all operations?'
-    purge_all_confirm_body: 'In-progress, stuck, or failed operations will be stopped and removed from the center. Downloads already started in the browser cannot be aborted here.'
+    purge_all_confirm_body: 'In-progress, stuck, or failed operations will be stopped and removed from the center. History rows already marked finished are not removed by this action.'
     purge_all_done: 'Operations stopped and removed from the center.'
     close_aria: 'Close operation window'
     dismiss_title: 'Operation in progress'
@@ -461,30 +466,21 @@ files:
     toast_failed: 'Operation failed: %name%'
     tab_warning: 'Network upload stops if you close the tab; encryption already started continues on the server.'
     types:
+      chunk_upload: Upload
+      file_encrypt: Encryption
       upload_encrypt: Encryption
       zip_extract: Extraction
       archive_prepare: Archive
-      download_file: Download
-      download_archive: 'Archive download'
     phase:
       upload: Sending
       encrypt: 'Encrypting…'
       extract: 'Extracting…'
       archive: 'Preparing archive…'
-      download: Download
     status:
       browser: Browser
-    download:
-      start: Download
-      hint: 'The file will be saved by the browser. HTTP Range resume remains available via the link if the transfer is interrupted.'
-      handed: 'Saved by the browser — resume via the link if needed. Cancel from the browser downloads window.'
-      copy_link: 'Copy resumable link'
-      copy_ok: 'Link copied to the clipboard.'
-      copy_fail: 'Could not copy the link.'
-      grant_fail: 'The download could not start. Try again.'
-      hide: Hide
-      native_cancel_hint: 'Cancel from the browser downloads window.'
-      progress_aria: 'Browser-handled download'
+      done: Finished
+      failed: Failed
+      cancelled: Cancelled
   download_prepare:
     page_title: 'Download preparation'
     modal:
@@ -790,6 +786,9 @@ files:
     target_owner_ambiguous: 'Several users match this pseudonym. Pick a suggestion or refine your input.'
     target_owner_not_found: 'No active user with this exact pseudonym matches this input.'
     upload_invalid: 'Upload failed or file unreadable.'
+    encrypt_retry_unavailable: 'Encryption cannot be retried: the 24-hour window has passed or the file is no longer on the server.'
+    upload_cancelled: 'Upload cancelled.'
+    upload_cancel_failed: 'Could not cancel the upload in progress.'
     upload_too_large: 'File exceeds the maximum allowed size.'
     upload_chunk_too_large: 'Upload chunk exceeds the server PHP limit (raise upload_max_filesize and post_max_size).'
     quota_exceeded: 'Storage quota reached for this user.'

@@ -405,7 +405,10 @@
         data-files-upload-session-url="{{ path('files_upload_session') }}"
         data-files-upload-chunk-url="{{ path('files_upload_chunk') }}"
         data-files-upload-finalize-url="{{ path('files_upload_finalize') }}"
+        data-files-upload-cancel-url="{{ path('files_upload_cancel') }}"
         data-files-upload-client-event-url="{{ path('files_upload_chunk_client_event') }}"
+        data-title-upload="{{ 'files.upload.multi.modal_title'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+        data-title-encrypt="{{ 'files.ops.types.file_encrypt'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
     >
         <div class="modal-dialog modal-lg modal-dialog-scrollable files-upload-modal-dialog">
             <div class="modal-content files-upload-modal-content">
@@ -426,6 +429,7 @@
                             <p class="form-text small mb-0">{{ 'files.admin.target_owner_hint'|trans({}, 'messages', currentLocale) }}</p>
                         </div>
                         <div id="files-upload-error" class="alert alert-danger d-none" role="alert" aria-live="assertive"></div>
+                        <div data-files-upload-compose>
                         <p id="files-upload-selected-meta" class="small text-muted mb-2 d-none">
                             <span id="files-upload-selected-count-label">{{ 'files.upload.multi.selection_summary'|trans({}, 'messages', currentLocale) }}</span>
                             <span id="files-upload-selected-count-value"></span>
@@ -452,6 +456,7 @@
                                 <p class="form-text small mb-0">{{ 'files.upload.multi.filter_system_hint'|trans({}, 'messages', currentLocale) }}</p>
                             </div>
                         </div>
+                        </div>
                         <div id="files-upload-queue-wrap" class="d-none mt-3">
                             <div id="files-upload-global-progress" class="mb-3">
                                 <p class="small text-muted mb-1" id="files-upload-global-label" aria-live="polite"></p>
@@ -463,8 +468,8 @@
                             </div>
                             <ul id="files-upload-queue" class="list-unstyled files-upload-queue mb-0" aria-live="polite"></ul>
                         </div>
-                        <p class="text-muted small mt-2 mb-0">{{ 'files.upload.bytes_hint'|trans({'%formatted_size%': maxUploadBytes|files_size_format}, 'messages', currentLocale) }}</p>
-                        <div id="files-upload-progress-wrap" class="d-none mt-3">
+                        <p class="text-muted small mt-2 mb-0" data-files-upload-compose>{{ 'files.upload.bytes_hint'|trans({'%formatted_size%': maxUploadBytes|files_size_format}, 'messages', currentLocale) }}</p>
+                        <div id="files-upload-progress-wrap" class="d-none mt-3" data-files-upload-compose>
                             <p class="small text-muted mb-1" id="files-upload-phase" aria-live="polite"></p>
                             <div id="files-upload-progress-determinate" class="progress d-none" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                                 <div id="files-upload-progress-bar" class="progress-bar"></div>
@@ -549,7 +554,6 @@
         </div>
     </div>
     {% endif %}
-    {% include 'files/_download_operation_modal.html.twig' %}
 
     <div id="files-target-owner-i18n" class="d-none" aria-hidden="true"
         data-msg-target-owner-ambiguous="{{ 'files.flash.target_owner_ambiguous'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
@@ -573,13 +577,12 @@
             data-files-download-url-template="{{ path('files_download', {id: 999999}) }}"
             data-files-download-grant-url-template="{{ path('files_download_token', {id: 999999}) }}"
             data-files-download-grant-csrf="{{ csrf_token(csrfDownloadToken) }}"
-            data-files-download-progress-url-template="{{ path('files_download_progress', {id: 999999}) }}"
-            data-download-manager-threshold-bytes="{{ downloadManagerUiThresholdBytes }}"
             data-files-download-zip-url="{{ path('files_download_selection_zip') }}"
             data-files-archives-create-url="{{ path('files_archives_create') }}"
             data-files-archives-csrf="{{ csrf_token('files_download_archive') }}"
             data-files-upload-encrypt-tick-url-template="{{ path('files_upload_encrypt_tick', {taskId: '00000000000000000000000000000000'}) }}"
             data-files-upload-encrypt-cancel-url-template="{{ path('files_upload_encrypt_cancel', {taskId: '00000000000000000000000000000000'}) }}"
+            data-files-upload-encrypt-retry-url-template="{{ path('files_upload_encrypt_retry', {taskId: '00000000000000000000000000000000'}) }}"
             data-files-msg-archive-failed="{{ 'files.archive.create_failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-files-msg-download-failed="{{ 'files.download_progress.error_generic'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-files-shared-folder-download-zip-url-template="{{ path('files_shared_folder_download_zip', {id: 999999}) }}"
@@ -625,7 +628,6 @@
         <script src="{{ asset('js/text-file-editor.js') }}?v=20260626" defer></script>
         <script src="{{ asset('js/transfer-eta.js') }}?v=20261109c" defer></script>
         <script src="{{ asset('js/files-download-launcher.js') }}?v=20261109" defer></script>
-        <script src="{{ asset('js/files-download-operation.js') }}?v=20261109" defer></script>
         <script src="{{ asset('js/files-archive-flow.js') }}?v=20261109b" defer></script>
         <script src="{{ asset('js/files-space.js') }}?v={{ 'now'|date('U') }}" defer></script>
         <script src="{{ asset('js/files-ui-preferences.js') }}?v=20260630-mobile-prefs" defer></script>

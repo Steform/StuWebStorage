@@ -40,7 +40,8 @@ final class AdminAllUsersDownloadSelectionZipContractTest extends TestCase
         self::assertStringContainsString('public function downloadSelectionZip(Request $request): Response', $source);
         self::assertStringContainsString('tryResolveEffectiveOwnerIdForAdminSubject($request, true)', $source);
         self::assertStringContainsString("addFlash('danger', 'files.flash.godview_subject_invalid')", $source);
-        self::assertStringContainsString('collectSubtreeFolders($effectiveOwnerId, $folder)', $source);
+        self::assertStringContainsString('downloadArchiveService->createFromSelection', $source);
+        self::assertStringContainsString('$effectiveOwnerId', $source);
     }
 
     /**
@@ -51,7 +52,7 @@ final class AdminAllUsersDownloadSelectionZipContractTest extends TestCase
      */
     public function testDownloadSelectionZipUsesEffectiveOwnerForFolderFilter(): void
     {
-        $source = $this->readSource('src/Controller/FilesController.php');
+        $source = $this->readSource('src/Service/Download/DownloadArchiveService.php');
 
         self::assertStringContainsString('(int) $folder->getOwnerUserId() !== $effectiveOwnerId', $source);
         self::assertStringContainsString("'ownerUserId' => \$effectiveOwnerId", $source);
@@ -65,12 +66,14 @@ final class AdminAllUsersDownloadSelectionZipContractTest extends TestCase
      */
     public function testFilesSpaceDownloadSelectionPropagatesAdminContext(): void
     {
-        $source = $this->readSource('public/js/files-space.js');
+        $space = $this->readSource('public/js/files-space.js');
+        $archiveFlow = $this->readSource('public/js/files-archive-flow.js');
 
-        self::assertStringContainsString('function downloadSharedSelection(ids, folderIds, selectionContext)', $source);
-        self::assertStringContainsString("params.set('admin_context', '1');", $source);
-        self::assertStringContainsString("params.set('admin_view_scope', 'all');", $source);
-        self::assertStringContainsString("params.set('subject_user', ctx.subjectUserId.trim());", $source);
+        self::assertStringContainsString('function downloadSharedSelection(ids, folderIds, selectionContext)', $space);
+        self::assertStringContainsString('FilesArchiveFlow.downloadSelectionAsZip', $space);
+        self::assertStringContainsString("body.append('folder_ids[]', String(id));", $archiveFlow);
+        self::assertStringContainsString("body.set('subject_user', ctx.subjectUserId.trim());", $archiveFlow);
+        self::assertStringContainsString("ctx.adminViewScope || '') === 'all'", $archiveFlow);
     }
 }
 

@@ -4,7 +4,9 @@ namespace App\Tests\Functional\Share;
 
 use App\Entity\ShareGrant;
 use App\Entity\SharedFile;
+use App\Repository\FolderShareGrantRepository;
 use App\Repository\ShareGrantRepository;
+use App\Service\Share\FolderShareAuthorizationService;
 use App\Service\Share\ShareAuthorizationService;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
@@ -63,6 +65,17 @@ class ExpirationSemanticsTest extends TestCase
      * @date 2026-04-27
      * @author Stephane H.
      */
+    private function buildShareAuthorizationService(ShareGrantRepository $shareGrantRepository): ShareAuthorizationService
+    {
+        return new ShareAuthorizationService(
+            $shareGrantRepository,
+            new FolderShareAuthorizationService(
+                $shareGrantRepository,
+                $this->createMock(FolderShareGrantRepository::class),
+            ),
+        );
+    }
+
     private function buildPublicFile(int $ownerId, ?DateTimeImmutable $expiresAt): SharedFile
     {
         return new SharedFile(
@@ -88,7 +101,7 @@ class ExpirationSemanticsTest extends TestCase
         $publicFile = $this->buildPublicFile(1, null);
         $privateFile = $this->buildPrivateFile(1, null);
         $shareGrantRepository = $this->createMock(ShareGrantRepository::class);
-        $service = new ShareAuthorizationService($shareGrantRepository);
+        $service = $this->buildShareAuthorizationService($shareGrantRepository);
 
         self::assertTrue($service->isPublic($publicFile));
         self::assertFalse($service->isFileExpired($publicFile));
@@ -132,7 +145,7 @@ class ExpirationSemanticsTest extends TestCase
                 return false;
             }
         );
-        $service = new ShareAuthorizationService($shareGrantRepository);
+        $service = $this->buildShareAuthorizationService($shareGrantRepository);
 
         self::assertTrue($service->isFileExpired($publicFile));
         self::assertFalse($service->isPublic($publicFile));
@@ -192,7 +205,7 @@ class ExpirationSemanticsTest extends TestCase
                 return false;
             }
         );
-        $service = new ShareAuthorizationService($shareGrantRepository);
+        $service = $this->buildShareAuthorizationService($shareGrantRepository);
 
         self::assertTrue($service->isGrantExpired($expiredGrant));
         self::assertFalse($service->isGrantExpired($activeGrant));
@@ -217,7 +230,7 @@ class ExpirationSemanticsTest extends TestCase
         $shareGrantRepository = $this->createMock(ShareGrantRepository::class);
         $shareGrantRepository->method('findActiveGranteeIdsBySharedFile')->with($sharedFileId)->willReturn([$activeGranteeId]);
 
-        $service = new ShareAuthorizationService($shareGrantRepository);
+        $service = $this->buildShareAuthorizationService($shareGrantRepository);
 
         $kept = $service->filterActiveGranteeIds($sharedFileId, [$expiredGranteeId, $activeGranteeId, $missingGranteeId]);
 
@@ -225,7 +238,7 @@ class ExpirationSemanticsTest extends TestCase
     }
 
     /**
-     * @brief ShareAuthorizationService holds no SharedFile remove/flush dependency: only a ShareGrantRepository.
+     * @brief ShareAuthorizationService constructor depends on grant repositories only (no EntityManager).
      * @return void
      * @date 2026-04-27
      * @author Stephane H.
@@ -236,9 +249,15 @@ class ExpirationSemanticsTest extends TestCase
         $constructor = $reflection->getConstructor();
         self::assertNotNull($constructor);
         $parameters = $constructor->getParameters();
-        self::assertCount(1, $parameters);
-        $type = $parameters[0]->getType();
-        self::assertNotNull($type);
-        self::assertSame(ShareGrantRepository::class, $type->getName());
+        self::assertCount(2, $parameters);
+        $types = array_map(
+            static fn (\ReflectionParameter $parameter): string => (string) ($parameter->getType()?->getName() ?? ''),
+            $parameters,
+        );
+        self::assertSame(ShareGrantRepository::class, $types[0]);
+        self::assertSame(FolderShareAuthorizationService::class, $types[1]);
+        foreach ($types as $typeName) {
+            self::assertStringNotContainsString('EntityManager', $typeName);
+        }
     }
 }

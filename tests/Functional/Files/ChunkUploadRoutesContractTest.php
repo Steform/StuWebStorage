@@ -49,6 +49,8 @@ final class ChunkUploadRoutesContractTest extends TestCase
         self::assertStringContainsString("#[Route('/files/upload/session'", $src);
         self::assertStringContainsString("#[Route('/files/upload/chunk'", $src);
         self::assertStringContainsString("#[Route('/files/upload/finalize'", $src);
+        self::assertStringContainsString("#[Route('/files/upload/cancel'", $src);
+        self::assertStringContainsString('function uploadChunkCancel(', $src);
         self::assertStringContainsString('function uploadSession(', $src);
         self::assertStringContainsString('function uploadChunk(', $src);
         self::assertStringContainsString('function uploadFinalize(', $src);
@@ -59,7 +61,8 @@ final class ChunkUploadRoutesContractTest extends TestCase
         self::assertStringContainsString('createSession(', $src);
         self::assertStringContainsString("'relative_path'", $src);
         self::assertStringContainsString("'chunk_upload.path_invalid' => 'files.flash.upload_path_invalid'", $src);
-        self::assertStringContainsString('createFromUploadSession($ownerId, $uploadId, $maxUploadBytes)', $src);
+        self::assertStringContainsString('finalizeAndStartEncrypt($ownerId, $uploadId, $maxUploadBytes)', $src);
+        self::assertStringContainsString('UploadFinalizeOrchestrationService', $src);
         self::assertStringContainsString("#[Route('/files/upload/encrypt/{taskId}/tick'", $src);
         self::assertStringContainsString("#[Route('/files/upload/encrypt/{taskId}/cancel'", $src);
         self::assertStringContainsString('resolveUploadOrFolderTargetOwnerId', $src);

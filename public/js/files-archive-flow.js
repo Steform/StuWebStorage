@@ -259,22 +259,8 @@
         cancelRequested = false;
         if (window.FilesOperations) {
             window.FilesOperations.markIdle(modalEl);
-            if (token !== '') {
-                window.FilesOperations.reduce(token);
-            }
         } else if (modalEl && window.bootstrap && window.bootstrap.Modal) {
             window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
-        }
-        if (window.FilesDownloadOperation && typeof window.FilesDownloadOperation.open === 'function') {
-            window.FilesDownloadOperation.open({
-                type: 'download_archive',
-                fileName: payload.fileName || 'archive.zip',
-                byteSize: Number(payload.totalBytes) || 0,
-                downloadUrl: payload.download_url || '',
-                grant: payload.download_grant || '',
-                archiveToken: payload.token || activeToken
-            });
-            return;
         }
         if (window.FilesDownloadLauncher) {
             window.FilesDownloadLauncher.startNativeDownload(

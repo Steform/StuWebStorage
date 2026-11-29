@@ -18,7 +18,6 @@ use App\Repository\UserRepository;
 use App\Service\Admin\AdminGodviewSessionStateService;
 use App\Service\Audit\DownloadDiagnosticLogger;
 use App\Service\Audit\UploadDiagnosticLogger;
-use App\Service\Audit\DownloadAuditService;
 use App\Entity\DownloadArchive;
 use App\Service\Download\DownloadArchiveService;
 use App\Service\Download\DownloadGrantService;
@@ -26,12 +25,12 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
 use App\Service\Download\RangeStreamResponder;
 use App\Service\File\ChunkedUploadService;
-use App\Service\File\EncryptedStreamDeliveryService;
 use App\Service\Infrastructure\DatabaseConnectionGuardian;
 use App\Service\Infrastructure\RuntimePermissionFailure;
 use App\Service\File\OperationsListService;
 use App\Service\File\OperationsPurgeService;
 use App\Service\File\UploadEncryptJobService;
+use App\Service\File\UploadFinalizeOrchestrationService;
 use App\Service\File\FilesQueryScopeResolver;
 use App\Service\File\FilesUiPreferenceService;
 use App\Service\File\UserFilesPaneBuilderService;
@@ -57,6 +56,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\ParameterBag;
 use Symfony\Component\HttpFoundation\Request;
@@ -156,7 +156,6 @@ class FilesController extends AbstractController
         private readonly UserRepository $userRepository,
         private readonly ShareAuthorizationService $shareAuthorizationService,
         private readonly FileEncryptionService $fileEncryptionService,
-        private readonly DownloadAuditService $downloadAuditService,
         private readonly PublicShareService $publicShareService,
         private readonly PublicShareResourcePasswordService $publicShareResourcePasswordService,
         private readonly FriendsShareService $friendsShareService,
@@ -172,6 +171,7 @@ class FilesController extends AbstractController
         private readonly BinaryByteFormatter $binaryByteFormatter,
         private readonly ChunkedUploadService $chunkedUploadService,
         private readonly UploadEncryptJobService $uploadEncryptJobService,
+        private readonly UploadFinalizeOrchestrationService $uploadFinalizeOrchestrationService,
         private readonly OperationsListService $operationsListService,
         private readonly OperationsPurgeService $operationsPurgeService,
         private readonly ZipExtractService $zipExtractService,
@@ -185,14 +185,11 @@ class FilesController extends AbstractController
         private readonly DownloadDiagnosticLogger $downloadDiagnosticLogger,
         private readonly UploadDiagnosticLogger $uploadDiagnosticLogger,
         private readonly DatabaseConnectionGuardian $databaseConnectionGuardian,
-        private readonly EncryptedStreamDeliveryService $encryptedStreamDeliveryService,
         private readonly DownloadGrantService $downloadGrantService,
         private readonly EncryptedRangeReader $encryptedRangeReader,
         private readonly RangeStreamResponder $rangeStreamResponder,
         private readonly DownloadArchiveService $downloadArchiveService,
         private readonly string $projectDir,
-        private readonly int $downloadDirectMaxBytes,
-        private readonly int $downloadManagerUiThresholdBytes,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -1153,8 +1150,6 @@ class FilesController extends AbstractController
             'csrfDownloadToken' => self::CSRF_DOWNLOAD_TOKEN,
             'csrfContentEdit' => self::CSRF_CONTENT_EDIT,
             'maxUploadBytes' => $this->resolveAppMaxUploadBytes(),
-            'downloadDirectMaxBytes' => $this->downloadDirectMaxBytes,
-            'downloadManagerUiThresholdBytes' => $this->downloadManagerUiThresholdBytes,
         ];
     }
 
@@ -1713,8 +1708,7 @@ class FilesController extends AbstractController
         $maxUploadBytes = $this->resolveAppMaxUploadBytes();
 
         try {
-            // Create only: first encrypt tick is client-driven so finalize cannot hit a gateway 504.
-            $task = $this->uploadEncryptJobService->createFromUploadSession($ownerId, $uploadId, $maxUploadBytes);
+            $task = $this->uploadFinalizeOrchestrationService->finalizeAndStartEncrypt($ownerId, $uploadId, $maxUploadBytes);
         } catch (\RuntimeException $e) {
             $this->logUploadHttpFailure('upload.finalize.failed', $e, $request, $ownerId, [
                 'upload_id' => $uploadId,
@@ -1725,6 +1719,55 @@ class FilesController extends AbstractController
 
 
         return new JsonResponse(['status' => 'ok', 'task' => $task]);
+    }
+
+    /**
+     * @brief Cancel an active chunked upload session and record chunk_upload cancelled.
+     * @param Request $request HTTP request (upload_id).
+     * @param TranslatorInterface $translator Translator.
+     * @return JsonResponse|Response
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    #[Route('/files/upload/cancel', name: 'files_upload_cancel', methods: ['POST'])]
+    #[IsGranted('ROLE_SHARE_SEND')]
+    public function uploadChunkCancel(Request $request, TranslatorInterface $translator): JsonResponse|Response
+    {
+        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_UPLOAD, (string) $request->request->get('_csrf_token', '')))) {
+            $this->logUploadHttpReject('upload.cancel.csrf', 'files.flash.csrf_invalid', 403, $request);
+
+            return $this->chunkUploadJsonOrRedirect($request, $translator, 'files.flash.csrf_invalid', 403);
+        }
+        /** @var User $user */
+        $user = $this->getUser();
+        $resolved = $this->resolveUploadOrFolderTargetOwnerId($request, $user);
+        if (isset($resolved['error'])) {
+            $this->logUploadHttpReject('upload.cancel.owner', $resolved['error'], 400, $request);
+
+            return $this->chunkUploadJsonOrRedirect($request, $translator, $resolved['error'], 400);
+        }
+        $ownerId = (int) $resolved['ownerId'];
+        $uploadId = trim((string) $request->request->get('upload_id', ''));
+        if ($uploadId === '' || preg_match('/^[a-f0-9]{32}$/', $uploadId) !== 1) {
+            $this->logUploadHttpReject('upload.cancel.invalid', 'files.flash.upload_invalid', 400, $request, $ownerId);
+
+            return $this->chunkUploadJsonOrRedirect($request, $translator, 'files.flash.upload_invalid', 400);
+        }
+        try {
+            $task = $this->chunkedUploadService->cancelActiveUploadForOwner($ownerId, $uploadId);
+        } catch (\RuntimeException $e) {
+            $this->logUploadHttpFailure('upload.cancel.failed', $e, $request, $ownerId, [
+                'upload_id' => $uploadId,
+            ]);
+
+            return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
+        }
+
+        return new JsonResponse([
+            'status' => 'ok',
+            'task' => $task,
+            'message' => $translator->trans('files.flash.upload_cancelled', [], 'messages'),
+        ]);
     }
 
     /**
@@ -1812,6 +1855,45 @@ class FilesController extends AbstractController
             $task = $this->uploadEncryptJobService->cancel((int) $resolved['ownerId'], $taskId);
         } catch (\RuntimeException $e) {
             $this->logUploadHttpFailure('upload.encrypt.cancel.failed', $e, $request, (int) $resolved['ownerId'], [
+                'task_id' => $taskId,
+            ]);
+
+            return $this->jsonApiError($translator, $this->mapChunkExceptionToFlashKey($e), 400);
+        }
+
+        return new JsonResponse(['status' => 'ok', 'task' => $task]);
+    }
+
+    /**
+     * @brief Retry a failed encrypt job from the plaintext kept on the server.
+     * @param Request $request HTTP request.
+     * @param string $taskId Task identifier.
+     * @param TranslatorInterface $translator Translator.
+     * @return JsonResponse
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    #[Route('/files/upload/encrypt/{taskId}/retry', name: 'files_upload_encrypt_retry', methods: ['POST'], requirements: ['taskId' => '[a-f0-9]{32}'])]
+    #[IsGranted('ROLE_SHARE_SEND')]
+    public function uploadEncryptRetry(Request $request, string $taskId, TranslatorInterface $translator): JsonResponse
+    {
+        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_UPLOAD, (string) $request->request->get('_csrf_token', '')))) {
+            $this->logUploadHttpReject('upload.encrypt.retry.csrf', 'files.flash.csrf_invalid', 403, $request, extra: ['task_id' => $taskId]);
+
+            return new JsonResponse(['status' => 'error', 'message' => $translator->trans('files.flash.csrf_invalid')], 403);
+        }
+        /** @var User $user */
+        $user = $this->getUser();
+        $resolved = $this->resolveUploadOrFolderTargetOwnerId($request, $user);
+        if (isset($resolved['error'])) {
+            $this->logUploadHttpReject('upload.encrypt.retry.owner', $resolved['error'], 400, $request, extra: ['task_id' => $taskId]);
+
+            return new JsonResponse(['status' => 'error', 'message_key' => $resolved['error']], 400);
+        }
+        try {
+            $task = $this->uploadEncryptJobService->retry((int) $resolved['ownerId'], $taskId);
+        } catch (\RuntimeException $e) {
+            $this->logUploadHttpFailure('upload.encrypt.retry.failed', $e, $request, (int) $resolved['ownerId'], [
                 'task_id' => $taskId,
             ]);
 
@@ -2165,7 +2247,9 @@ class FilesController extends AbstractController
             'chunk_upload.name_conflict' => 'files.flash.upload_name_conflict',
             'chunk_upload.path_invalid' => 'files.flash.upload_path_invalid',
             'chunk_upload.part_missing' => 'files.flash.upload_invalid',
+            'chunk_upload.cancelled' => 'files.flash.upload_cancelled',
             'upload_encrypt.not_found' => 'files.flash.upload_invalid',
+            'upload_encrypt.retry_unavailable', 'upload_encrypt.retry_expired' => 'files.flash.encrypt_retry_unavailable',
             'chunk_upload.storage_failed', 'chunk_upload.append_failed', 'chunk_upload.part_init_failed', 'chunk_upload.meta_write_failed' => 'files.flash.storage_failed',
             'chunk_upload.mkdir_failed', 'upload_encrypt.mkdir_failed', RuntimePermissionFailure::EXCEPTION => RuntimePermissionFailure::FLASH_KEY,
             DatabaseConnectionGuardian::EXCEPTION => DatabaseConnectionGuardian::FLASH_KEY,
@@ -3895,29 +3979,20 @@ class FilesController extends AbstractController
                 : $this->redirectToRoute('app_home');
         }
 
-        $downloadId = $this->downloadDiagnosticLogger->newDownloadId();
-        $byteSize = (int) $sharedFile->getByteSize();
+        $fileId = (int) ($sharedFile->getId() ?? 0);
         $resource = new FileDownloadResource($sharedFile, $this->encryptedRangeReader);
-        $response = $this->rangeStreamResponder->respond($request, $resource, [
-            'downloadId' => $downloadId,
-            'ownerUserId' => (int) $user->getId(),
-            'sharedFileId' => (int) ($sharedFile->getId() ?? 0),
-            'actorType' => 'user',
-            'bytesTotal' => $byteSize,
-            'extra' => ['resource_kind' => 'file', 'via' => 'session'],
+        $grant = $this->downloadGrantService->mint(
+            DownloadGrantService::KIND_FILE,
+            (string) $fileId,
+            DownloadGrantService::ACTOR_USER,
+            (string) $user->getId(),
+            $resource->getStrongEtag(),
+        );
+
+        return $this->redirectToRoute('download_delivery_file', [
+            'id' => $fileId,
+            'g' => $grant,
         ]);
-
-        if ($response->getStatusCode() >= 400) {
-            return $response;
-        }
-
-        if (!$request->headers->has('Range') && !$request->isMethod('HEAD')) {
-            $ip = (string) ($request->getClientIp() ?? '0.0.0.0');
-            $actor = (string) $user->getUserIdentifier();
-            $this->downloadAuditService->create($actor, $ip, $sharedFile->getPublicToken());
-        }
-
-        return $response;
     }
 
     /**
@@ -3960,46 +4035,10 @@ class FilesController extends AbstractController
         return new JsonResponse([
             'status' => 'ok',
             'download_grant' => $grant,
-            'download_token' => $grant,
             'download_url' => $this->generateUrl('download_delivery_file', ['id' => $fileId]),
             'bytes' => (int) $sharedFile->getByteSize(),
             'file_name' => $sharedFile->getOriginalFileName(),
-            'use_native' => true,
-            'use_manager' => false,
-            'expires_in' => $this->downloadGrantService->getTtlSeconds(),
-        ]);
-    }
-
-    /**
-     * @brief Render download progress page for managed large-file delivery.
-     * @param Request $request HTTP request.
-     * @param int $id Shared file identifier.
-     * @return Response
-     * @date 2026-07-07
-     * @author Stephane H.
-     */
-    #[Route('/files/download/{id}/progress', name: 'files_download_progress', methods: ['GET'], requirements: ['id' => '\d+'])]
-    #[IsGranted('ROLE_USER')]
-    public function downloadProgressPage(Request $request, int $id): Response
-    {
-        $sharedFile = $this->sharedFileRepository->find($id);
-        if (!$sharedFile instanceof SharedFile) {
-            $this->addFlash('danger', 'files.flash.not_found');
-
-            return $this->redirectToFilesIndex($request);
-        }
-
-        /** @var User $user */
-        $user = $this->getUser();
-        if (!$this->canUserDownloadSharedFile($user, $sharedFile)) {
-            throw $this->createAccessDeniedException();
-        }
-
-        return $this->render('files/download_progress_page.html.twig', [
-            'sharedFile' => $sharedFile,
-            'csrfDownloadToken' => self::CSRF_DOWNLOAD_TOKEN,
-            'tokenUrl' => $this->generateUrl('files_download_token', ['id' => $id]),
-            'downloadUrl' => $this->generateUrl('files_download', ['id' => $id]),
+            'expires_in' => $this->downloadGrantService->getHardCapSeconds(),
         ]);
     }
 
@@ -4046,30 +4085,18 @@ class FilesController extends AbstractController
         }
 
         $kind = (string) ($streamProfile['kind'] ?? '');
-        $rangeEnabled = \in_array($kind, ['video', 'audio', 'pdf'], true);
-        $byteSize = $sharedFile->getByteSize();
-        $hasRangeHeader = $request->headers->has('Range');
 
-        if (!$hasRangeHeader) {
-            $ip = (string) ($request->getClientIp() ?? '0.0.0.0');
-            $actor = (string) $user->getUserIdentifier();
-            $this->downloadAuditService->create($actor, $ip, $sharedFile->getPublicToken());
-        }
-
-        $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '_', $sharedFile->getOriginalFileName());
-        if ($safeName === '' || $safeName === '_') {
-            $safeName = 'preview.'.$ext;
-        }
-
-        $response = $this->encryptedStreamDeliveryService->buildEncryptedStreamResponse(
+        $resource = new FileDownloadResource($sharedFile, $this->encryptedRangeReader, (string) $streamProfile['mime']);
+        $response = $this->rangeStreamResponder->respond(
             $request,
-            $storagePath,
-            $byteSize,
-            $streamProfile['mime'],
-            EncryptedStreamDeliveryService::DISPOSITION_INLINE,
-            $safeName,
-            $rangeEnabled,
-            true,
+            $resource,
+            [
+                'sharedFileId' => (int) ($sharedFile->getId() ?? 0),
+                'actorType' => 'user',
+                'bytesTotal' => $sharedFile->getByteSize(),
+                'extra' => ['resource_kind' => 'preview'],
+            ],
+            HeaderUtils::DISPOSITION_INLINE,
         );
 
         if ($kind === 'text') {
@@ -4155,12 +4182,31 @@ class FilesController extends AbstractController
             return $this->redirectToFilesIndex($request);
         }
 
-        $deadline = microtime(true) + 25;
-        while (!$archive->isReady() && $archive->getStatus() === DownloadArchive::STATUS_PREPARING && microtime(true) < $deadline) {
-            $this->downloadArchiveService->tickPrepare($archive);
-        }
+        return $this->respondWhenArchiveReady($request, $archive, $user);
+    }
 
+    /**
+     * @brief Redirect to delivery when the archive is already ready, otherwise refuse to prepare inside this request.
+     * @param Request $request HTTP request.
+     * @param DownloadArchive $archive Archive row.
+     * @param User $user Authenticated actor.
+     * @return Response
+     * @date 2026-11-27
+     * @author Stephane H.
+     */
+    private function respondWhenArchiveReady(Request $request, DownloadArchive $archive, User $user): Response
+    {
+        $accept = (string) $request->headers->get('Accept', '');
+        $wantsJson = $request->isXmlHttpRequest() || str_contains($accept, 'application/json');
         if (!$archive->isReady()) {
+            if ($wantsJson) {
+                return new JsonResponse([
+                    'status' => 'error',
+                    'message' => 'files.archive.create_failed',
+                    'archiveStatus' => $archive->getStatus(),
+                    'token' => $archive->getToken(),
+                ], Response::HTTP_CONFLICT);
+            }
             $this->addFlash('warning', 'files.archive.create_failed');
 
             return $this->redirectToFilesIndex($request);
@@ -4173,6 +4219,14 @@ class FilesController extends AbstractController
             (string) $user->getId(),
             (string) ($archive->getEtag() ?? ''),
         );
+        if ($wantsJson) {
+            return new JsonResponse([
+                'status' => 'ok',
+                'token' => $archive->getToken(),
+                'download_grant' => $grant,
+                'download_url' => $this->generateUrl('download_delivery_archive', ['token' => $archive->getToken()]),
+            ]);
+        }
 
         return $this->redirectToRoute('download_delivery_archive', [
             'token' => $archive->getToken(),
@@ -4762,27 +4816,7 @@ class FilesController extends AbstractController
 
             return $this->redirectToFilesIndex($request);
         }
-        $deadline = microtime(true) + 25;
-        while (!$archive->isReady() && $archive->getStatus() === DownloadArchive::STATUS_PREPARING && microtime(true) < $deadline) {
-            $this->downloadArchiveService->tickPrepare($archive);
-        }
-        if (!$archive->isReady()) {
-            $this->addFlash('warning', 'files.archive.create_failed');
-
-            return $this->redirectToFilesIndex($request);
-        }
-        $grant = $this->downloadGrantService->mint(
-            DownloadGrantService::KIND_ARCHIVE,
-            $archive->getToken(),
-            DownloadGrantService::ACTOR_USER,
-            (string) $user->getId(),
-            (string) ($archive->getEtag() ?? ''),
-        );
-
-        return $this->redirectToRoute('download_delivery_archive', [
-            'token' => $archive->getToken(),
-            'g' => $grant,
-        ]);
+        return $this->respondWhenArchiveReady($request, $archive, $user);
     }
 
     /**
@@ -4899,25 +4933,7 @@ class FilesController extends AbstractController
         } catch (\RuntimeException $e) {
             throw $this->createNotFoundException($e->getMessage());
         }
-        $deadline = microtime(true) + 25;
-        while (!$archive->isReady() && $archive->getStatus() === DownloadArchive::STATUS_PREPARING && microtime(true) < $deadline) {
-            $this->downloadArchiveService->tickPrepare($archive);
-        }
-        if (!$archive->isReady()) {
-            throw $this->createNotFoundException('files.archive.create_failed');
-        }
-        $grant = $this->downloadGrantService->mint(
-            DownloadGrantService::KIND_ARCHIVE,
-            $archive->getToken(),
-            DownloadGrantService::ACTOR_USER,
-            (string) $user->getId(),
-            (string) ($archive->getEtag() ?? ''),
-        );
-
-        return $this->redirectToRoute('download_delivery_archive', [
-            'token' => $archive->getToken(),
-            'g' => $grant,
-        ]);
+        return $this->respondWhenArchiveReady($request, $archive, $user);
     }
 
     /**
@@ -5651,7 +5667,6 @@ class FilesController extends AbstractController
 
     /**
      * @brief Application-level max assembled upload size (chunked uploads).
-     * @param void No input parameter.
      * @return int
      * @date 2026-06-23
      * @author Stephane H.
@@ -5663,7 +5678,6 @@ class FilesController extends AbstractController
 
     /**
      * @brief Resolve max bytes for a single whole-file HTTP upload (legacy endpoint).
-     * @param void No input parameter.
      * @return int
      * @date 2026-04-27
      * @author Stephane H.
@@ -5685,7 +5699,6 @@ class FilesController extends AbstractController
 
     /**
      * @brief Resolve max bytes allowed per chunk HTTP request from PHP ini caps.
-     * @param void No input parameter.
      * @return int
      * @date 2026-06-23
      * @author Stephane H.
@@ -5726,7 +5739,7 @@ class FilesController extends AbstractController
             return 0;
         }
         $base = (int) $m[1];
-        $unit = strtoupper($m[2] ?? '');
+        $unit = strtoupper($m[2]);
 
         return match ($unit) {
             'G' => $base * 1024 * 1024 * 1024,
