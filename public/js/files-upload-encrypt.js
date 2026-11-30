@@ -226,9 +226,9 @@
             if (typeof opts.onProgress === 'function') {
                 opts.onProgress(Number(current.doneBytes) || 0, Number(current.totalBytes) || 0, current);
             }
-            if (window.FilesOperations && typeof window.FilesOperations.upsert === 'function') {
+            if (!opts.skipOpsUpsert && window.FilesOperations && typeof window.FilesOperations.upsert === 'function') {
                 window.FilesOperations.upsert(current);
-            } else if (window.FilesBackgroundTasks && typeof window.FilesBackgroundTasks.upsertTask === 'function') {
+            } else if (!opts.skipOpsUpsert && window.FilesBackgroundTasks && typeof window.FilesBackgroundTasks.upsertTask === 'function') {
                 window.FilesBackgroundTasks.upsertTask(current);
             }
 

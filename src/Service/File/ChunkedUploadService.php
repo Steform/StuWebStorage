@@ -37,6 +37,7 @@ final class ChunkedUploadService
         private readonly int $chunkTimeBudgetMs = 25000,
         #[Autowire(lazy: true)]
         private readonly ?ChunkUploadOpsService $chunkUploadOpsService = null,
+        private readonly ?UploadBatchService $uploadBatchService = null,
     ) {
     }
 
@@ -49,6 +50,8 @@ final class ChunkedUploadService
      * @param string|null $relativePath Optional client-relative path for folder tree uploads.
      * @param bool $fallback When true, advertise the smaller fallback chunk size (EPIC-UP-504b).
      * @param string|null $previousUploadId Optional prior session to abort before creating this one.
+     * @param string|null $batchId Optional parent upload_batch id (32 hex). Stored so the center can hide this session.
+     * @param string|null $clientKey Optional item key inside that batch.
      * @return array{
      *     upload_id: string,
      *     chunk_size_bytes: int,
@@ -68,6 +71,8 @@ final class ChunkedUploadService
         ?string $relativePath = null,
         bool $fallback = false,
         ?string $previousUploadId = null,
+        ?string $batchId = null,
+        ?string $clientKey = null,
     ): array {
         $this->purgeExpiredForOwner($ownerUserId);
         if ($previousUploadId !== null && preg_match('/^[a-f0-9]{32}$/', $previousUploadId)) {
@@ -84,6 +89,11 @@ final class ChunkedUploadService
         if ($previousUploadId !== null) {
             $sessionCtx['previous_upload_id'] = $previousUploadId;
         }
+        $batchAdmitted = false;
+        if (\is_string($batchId) && preg_match('/^[a-f0-9]{32}$/', $batchId) === 1 && $this->uploadBatchService !== null) {
+            $this->uploadBatchService->assertPipelineAdmission($ownerUserId, $batchId, $expectedBytes);
+            $batchAdmitted = true;
+        }
         try {
             $this->userStorageQuotaService->assertOwnerCanStoreBytes($ownerUserId, $expectedBytes);
         } catch (\RuntimeException $e) {
@@ -93,6 +103,7 @@ final class ChunkedUploadService
             $this->uploadDiagnosticLogger->fail('upload.session.quota', $sessionCtx, $e);
             throw $e;
         }
+        if (!$batchAdmitted) {
         try {
             $this->serverDiskSpaceService->assertFreeBytesForUploadEncryptPeak($expectedBytes);
         } catch (\RuntimeException $e) {
@@ -101,6 +112,7 @@ final class ChunkedUploadService
             }
             $this->uploadDiagnosticLogger->fail('upload.session.disk', $sessionCtx, $e);
             throw $e;
+        }
         }
         if ($folderRetainId > 0 && !$this->folderTreeService->resolveCurrentFolder($ownerUserId, $folderRetainId) instanceof Folder) {
             $this->throwLogged('upload.session.folder', 'chunk_upload.folder_invalid', $sessionCtx);
@@ -134,6 +146,15 @@ final class ChunkedUploadService
         ];
         if ($sanitizedRelativePath !== null && $sanitizedRelativePath !== '') {
             $meta['relative_path'] = $sanitizedRelativePath;
+        }
+        if (\is_string($batchId) && preg_match('/^[a-f0-9]{32}$/', $batchId)) {
+            $meta['batch_id'] = $batchId;
+        }
+        if (\is_string($clientKey) && preg_match('/^[A-Za-z0-9._:-]{1,64}$/', $clientKey)) {
+            $meta['client_key'] = $clientKey;
+        }
+        if ($fallback) {
+            $meta['fallback'] = true;
         }
         if (@file_put_contents($metaPath, json_encode($meta, JSON_THROW_ON_ERROR)) === false) {
             @unlink($partPath);
@@ -509,8 +530,25 @@ final class ChunkedUploadService
                 'encryptTaskId' => null,
                 'folderRetainId' => (int) ($meta['folder_retain_id'] ?? 0),
                 'correlationKey' => $uploadId,
+                'batchId' => self::normalizedBatchId($meta['batch_id'] ?? null),
             ],
         ];
+    }
+
+    /**
+     * @brief Keep a batch id only when it is 32 hex characters.
+     * @param mixed $batchId Raw meta value.
+     * @return string|null
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    private static function normalizedBatchId(mixed $batchId): ?string
+    {
+        if (!\is_string($batchId) || !preg_match('/^[a-f0-9]{32}$/', $batchId)) {
+            return null;
+        }
+
+        return $batchId;
     }
 
     /**
@@ -706,6 +744,7 @@ final class ChunkedUploadService
                 'path' => $path,
             ]);
         }
+        $this->uploadBatchService?->syncFromChunkMeta($ownerUserId, $uploadId, $meta);
     }
 
     private function chunkUploadRootDir(): string

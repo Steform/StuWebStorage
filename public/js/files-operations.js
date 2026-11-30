@@ -243,6 +243,14 @@
         if (!task) {
             return;
         }
+        var batchStatus = String(task.status || '');
+        if (normalizeTaskType(task.type) === 'upload_batch'
+            && (batchStatus === 'done' || batchStatus === 'failed' || batchStatus === 'cancelled')) {
+            if (window.FilesBatchInspect && typeof window.FilesBatchInspect.open === 'function') {
+                window.FilesBatchInspect.open(String(task.taskId || ''));
+            }
+            return;
+        }
         reduceOthers(String(taskId));
         var el = modalElFor(task);
         if (!el) {
@@ -261,6 +269,63 @@
     }
 
     /**
+     * @brief POST the batch cancel route when the files page executor is not loaded.
+     * @param {object} task Stored upload_batch task.
+     * @return {Promise<object|null>}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function postBatchCancel(task) {
+        var root = document.getElementById('files-operations-center');
+        var template = root ? (root.getAttribute('data-batch-cancel-url-template') || '') : '';
+        var token = root ? (root.getAttribute('data-ops-csrf') || '') : '';
+        var batchId = String(task && task.taskId || '');
+        if (template === '' || !/^[a-f0-9]{32}$/.test(batchId)) {
+            return Promise.resolve(null);
+        }
+        var fd = new FormData();
+        fd.append('_csrf_token', token);
+        return fetch(template.replace('00000000000000000000000000000000', batchId), {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+        }).then(function (response) {
+            return response.json();
+        }).then(function (json) {
+            return json && json.task ? json.task : null;
+        }).catch(function () {
+            return null;
+        });
+    }
+
+    /**
+     * @brief Drop local child rows that belong to a cancelled batch.
+     * @param {string} batchId Batch id.
+     * @return {void}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function dropBatchChildren(batchId) {
+        if (!batchId) {
+            return;
+        }
+        Object.keys(tasks).forEach(function (id) {
+            var row = tasks[id];
+            var payload = row && row.payload;
+            if (!row || String(row.type || '') === 'upload_batch') {
+                return;
+            }
+            if (payload && String(payload.batchId || '') === batchId) {
+                delete tasks[id];
+            }
+        });
+        if (window.FilesOperationsCenter && typeof window.FilesOperationsCenter.dropBatchChildren === 'function') {
+            window.FilesOperationsCenter.dropBatchChildren(batchId);
+        }
+    }
+
+    /**
      * @brief Ask the type executor to cancel the operation for real.
      * @param {string} taskId Task id.
      * @return {Promise<object|null>}
@@ -273,14 +338,24 @@
             return Promise.resolve(null);
         }
         var executor = executorForType(task.type);
-        if (typeof executor.cancel !== 'function') {
+        var batchCancel = normalizeTaskType(task.type) === 'upload_batch';
+        var work = typeof executor.cancel === 'function'
+            ? executor.cancel(task)
+            : (batchCancel ? postBatchCancel(task) : null);
+        if (work === null && !batchCancel && typeof executor.cancel !== 'function') {
             return Promise.resolve(null);
         }
 
-        return Promise.resolve(executor.cancel(task)).then(function (result) {
+        return Promise.resolve(work).then(function (result) {
+            if (batchCancel && (!result || !result.taskId)) {
+                return null;
+            }
             var next = result && result.taskId
                 ? result
                 : Object.assign({}, task, { status: 'cancelled', cancelSupported: false });
+            if (batchCancel) {
+                dropBatchChildren(String(next.taskId || task.taskId || ''));
+            }
             upsert(next);
             var el = modalElFor(next);
             markIdle(el);

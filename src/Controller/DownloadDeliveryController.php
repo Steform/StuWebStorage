@@ -66,6 +66,23 @@ final class DownloadDeliveryController extends AbstractController
     {
         $this->releaseSessionLock();
 
+        // #region agent log
+        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+            'sessionId' => '4c097e',
+            'runId' => 'pre-fix',
+            'hypothesisId' => 'A',
+            'location' => 'DownloadDeliveryController.php:deliverFile',
+            'message' => 'deliverFile entered',
+            'data' => [
+                'id' => $id,
+                'method' => $request->getMethod(),
+                'hasRange' => $request->headers->has('Range'),
+                'hasGrant' => $this->downloadGrantService->extractRawFromRequest($request) !== '',
+            ],
+            'timestamp' => (int) round(microtime(true) * 1000),
+        ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        // #endregion
+
         $inspection = $this->downloadGrantService->inspect(
             $this->downloadGrantService->extractRawFromRequest($request),
             null,
@@ -101,6 +118,24 @@ final class DownloadDeliveryController extends AbstractController
 
         $path = $sharedFile->getStoragePath();
         if ($path === '' || !is_readable($path)) {
+            // #region agent log
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+                'sessionId' => '4c097e',
+                'runId' => 'pre-fix',
+                'hypothesisId' => 'A',
+                'location' => 'DownloadDeliveryController.php:deliverFile',
+                'message' => 'explicit 500 storage unreadable',
+                'data' => [
+                    'id' => $id,
+                    'pathEmpty' => $path === '',
+                    'exists' => $path !== '' && file_exists($path),
+                    'readable' => $path !== '' && is_readable($path),
+                    'isFile' => $path !== '' && is_file($path),
+                    'byteSize' => $sharedFile->getByteSize(),
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            // #endregion
             return new Response('', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
         if (!$this->encryptedRangeReader->supportsRanges($path)) {
@@ -118,6 +153,23 @@ final class DownloadDeliveryController extends AbstractController
                 'jti' => (string) ($grant['jti'] ?? ''),
             ],
         ]);
+
+        // #region agent log
+        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+            'sessionId' => '4c097e',
+            'runId' => 'pre-fix',
+            'hypothesisId' => 'B',
+            'location' => 'DownloadDeliveryController.php:deliverFile',
+            'message' => 'respond returned',
+            'data' => [
+                'id' => $id,
+                'status' => $response->getStatusCode(),
+                'supportsRanges' => $resource->supportsRanges(),
+                'byteSize' => $sharedFile->getByteSize(),
+            ],
+            'timestamp' => (int) round(microtime(true) * 1000),
+        ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        // #endregion
 
         return $response;
     }

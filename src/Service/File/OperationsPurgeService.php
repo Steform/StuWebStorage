@@ -34,6 +34,7 @@ final class OperationsPurgeService
         private readonly UploadEncryptJobService $uploadEncryptJobService,
         private readonly ZipExtractService $zipExtractService,
         private readonly ChunkedUploadService $chunkedUploadService,
+        private readonly UploadBatchCancelService $uploadBatchCancelService,
         private readonly DownloadArchiveRepository $downloadArchiveRepository,
         private readonly DownloadArchiveService $downloadArchiveService,
         private readonly OperationsListService $operationsListService,
@@ -52,12 +53,13 @@ final class OperationsPurgeService
      */
     public function purgeNonDone(int $ownerUserId, int $actorUserId): array
     {
+        $batches = $this->uploadBatchCancelService->cancelOpenBatches($ownerUserId);
         $encrypt = $this->uploadEncryptJobService->purgeNonDoneForOwner($ownerUserId);
         $extract = $this->zipExtractService->purgeNonDoneForOwner($ownerUserId);
         $chunks = $this->chunkedUploadService->abortAllSessionsForOwner($ownerUserId);
         $archives = $this->purgeArchivesForActor($actorUserId);
 
-        $cancelled = $encrypt['cancelled'] + $extract['cancelled'] + $archives['cancelled'];
+        $cancelled = $batches + $encrypt['cancelled'] + $extract['cancelled'] + $archives['cancelled'];
         $removed = $encrypt['removed'] + $extract['removed'] + $archives['removed'] + $chunks;
 
         $this->uploadLogger->info('upload.ops.purge', [
@@ -72,6 +74,7 @@ final class OperationsPurgeService
             'archive_cancelled' => $archives['cancelled'],
             'archive_removed' => $archives['removed'],
             'chunk_sessions_aborted' => $chunks,
+            'batches_cancelled' => $batches,
         ]);
 
         return [

@@ -20,6 +20,7 @@ use App\Service\File\FolderPathMaterializerService;
 use App\Service\File\OperationsExpiredPurgeService;
 use App\Service\File\OperationsListService;
 use App\Service\File\OpsRetention;
+use App\Service\File\UploadBatchService;
 use App\Service\File\UploadEncryptJobService;
 use App\Service\File\UserStorageQuotaService;
 use App\Service\File\ZipExtractService;
@@ -72,6 +73,7 @@ trait OperationsListServiceIntegrationTestKit
             $archiveRepo,
             $this->makeDownloadArchiveServiceForIntegration(),
             $purge,
+            new UploadBatchService($tmpRoot),
         );
     }
 

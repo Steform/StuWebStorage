@@ -32,6 +32,7 @@ final class OperationsListService
         private readonly DownloadArchiveRepository $downloadArchiveRepository,
         private readonly DownloadArchiveService $downloadArchiveService,
         private readonly OperationsExpiredPurgeService $operationsExpiredPurgeService,
+        private readonly UploadBatchService $uploadBatchService,
     ) {
     }
 
@@ -68,9 +69,13 @@ final class OperationsListService
                 $tasks[] = $mapped;
             }
         }
+        foreach ($this->uploadBatchService->listForOwner($ownerUserId) as $row) {
+            $tasks[] = $row;
+        }
         $tasks = $this->filterOpsTasksWithKnownStatus($tasks);
         $tasks = $this->filterOpsTasksByRetention($tasks);
         $tasks = OperationsChunkEncryptDedup::filter($tasks);
+        $tasks = UploadBatchService::hideLinkedChildren($tasks);
         usort(
             $tasks,
             static fn (array $a, array $b): int => ((int) ($b['updatedAt'] ?? 0)) <=> ((int) ($a['updatedAt'] ?? 0)),
@@ -140,7 +145,11 @@ final class OperationsListService
             $uploadId = $row['uploadId'];
         }
         $sharedFileId = $row['sharedFileId'] ?? null;
-        unset($row['uploadId'], $row['sharedFileId']);
+        $batchId = null;
+        if (isset($row['batchId']) && \is_string($row['batchId']) && preg_match('/^[a-f0-9]{32}$/', $row['batchId'])) {
+            $batchId = $row['batchId'];
+        }
+        unset($row['uploadId'], $row['sharedFileId'], $row['batchId']);
         $row['type'] = self::publicFileEncryptOpsType((string) ($row['type'] ?? ''));
         $row['phaseKey'] = $row['phaseKey'] ?? 'files.ops.phase.encrypt';
         $row['progressKnown'] = true;
@@ -150,6 +159,7 @@ final class OperationsListService
             'uploadId' => $uploadId,
             'encryptTaskId' => $taskId !== '' ? $taskId : null,
             'correlationKey' => $uploadId ?? ($taskId !== '' ? $taskId : null),
+            'batchId' => $batchId,
         ];
 
         return $row;

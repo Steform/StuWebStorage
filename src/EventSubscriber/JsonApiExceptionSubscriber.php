@@ -61,11 +61,32 @@ final class JsonApiExceptionSubscriber implements EventSubscriberInterface
             return;
         }
         $request = $event->getRequest();
+        $throwable = $event->getThrowable();
+        $path = $request->getPathInfo();
+        // #region agent log
+        if (str_contains($path, '/dl/') || str_contains($path, '/download') || str_contains($path, '/files/')) {
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+                'sessionId' => '4c097e',
+                'runId' => 'pre-fix',
+                'hypothesisId' => 'C',
+                'location' => 'JsonApiExceptionSubscriber.php:onKernelException',
+                'message' => 'uncaught exception on download path',
+                'data' => [
+                    'path' => $path,
+                    'route' => (string) $request->attributes->get('_route'),
+                    'class' => $throwable::class,
+                    'error' => substr($throwable->getMessage(), 0, 400),
+                    'file' => basename($throwable->getFile()),
+                    'line' => $throwable->getLine(),
+                    'wantsJson' => $this->wantsJson($request),
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        }
+        // #endregion
         if (!$this->wantsJson($request)) {
             return;
         }
-
-        $throwable = $event->getThrowable();
         if ($throwable instanceof HttpExceptionInterface && !RuntimePermissionFailure::matches($throwable)) {
             return;
         }

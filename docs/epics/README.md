@@ -18,6 +18,7 @@ Référence technique d’audit (mission Centre des opérations, livrables E0–
 | **DL110** | [EPIC-DL110-moteur-unique-100go.md](./EPIC-DL110-moteur-unique-100go.md) | **Proposé.** Suite : un moteur `RangeStreamResponder`, index CVF2 obligatoire jusqu’à 100 Gio, bail de grant, ZIP public virtuel (US-01 … US-06) |
 | **UP-504** | [EPIC-UP-504-chunks-gateway.md](./EPIC-UP-504-chunks-gateway.md) | Passerelle chunks |
 | **UP-504b** | [EPIC-UP-504b-fallback-restart.md](./EPIC-UP-504b-fallback-restart.md) | Reprise upload |
+| **UP-BATCH** | [EPIC-UP-BATCH-envoi-groupe.md](./EPIC-UP-BATCH-envoi-groupe.md) | **Livré.** US-01 à US-10. Un geste Envoyer / drop = une opération `upload_batch`. Contrat : [`docs/upload/`](../upload/README.md) |
 | **DB-LONGOPS** | [EPIC-DB-LONGOPS-mysql-gone-away.md](./EPIC-DB-LONGOPS-mysql-gone-away.md) | Connexion MySQL longues opérations |
 | **PERM** | [EPIC-PERM-droits-runtime.md](./EPIC-PERM-droits-runtime.md) | Droits `var/` runtime |
 

@@ -338,11 +338,16 @@ files:
       filter_system_label: 'Ignoruoti sistemos aplankus'
       filter_system_hint: 'Neįtraukia node_modules, .git, __pycache__, .DS_Store ir Thumbs.db.'
       global_label: 'Failas %current% iš %total%'
+      phase_detail: 'Siuntimas %upload%% · Sifravimas %encrypt%%'
       global_bytes: '%done% / %total%'
       eta_calculating: 'Skaičiuojamas likęs laikas…'
       eta_remaining: '~%duration% liko'
       eta_speed: '%speed%/s'
       eta_line: '%speed% · %eta%'
+      eta_work_calculating: 'Skaičiuojamas likęs darbo laikas…'
+      eta_work_remaining: '~%duration% liko'
+      eta_work_speed: '%speed%/s darbo'
+      eta_work_line: '%speed% · %eta%'
       eta_unit_s: s
       eta_unit_m: min
       eta_unit_h: h
@@ -410,6 +415,7 @@ files:
     dismiss_body: 'Uždarius šį langa „%operation%“ nesustabdoma. Sumažinkite, kad testi fone, arba atšaukite.'
     dismiss_cancel: 'Atšaukti operacija'
     toast_done: 'Operacija baigta: %name%'
+    toast_cancelled: 'Operacija atšaukta: %name%'
     toast_failed: 'Operacija nepavyko: %name%'
     tab_warning: 'Tinklo ikelimas nutruksta uždarius kortele; jau pradetas šifravimas testi serveryje.'
     types:
@@ -418,6 +424,29 @@ files:
       upload_encrypt: Šifravimas
       zip_extract: Išskleidimas
       archive_prepare: Archyvas
+      upload_batch: Siuntimas
+    batch_label_one: '1 failas · %size%'
+    batch_label: '%count% failai · %size%'
+    batch_label_cancelled: '%done% pristatyta, %cancelled% atšaukta, %failed% nepavyko'
+    inspect:
+      details: Išsami informacija
+      close: Uždaryti
+      close_aria: 'Uždaryti išsamią informaciją'
+      finished: 'Užbaigta %date%'
+      work: '%done% / %total%'
+      phases: '%pending% laukia · %uploading% siunčiama · %encrypting% šifruojama · %done% pristatyta · %failed% nepavyko · %cancelled% atšaukta'
+      delivered: Pristatyta
+      page: '%from%–%to% iš %total%'
+      prev: Ankstesnis
+      next: Kitas
+      empty: 'Šiame siuntime nėra failų'
+      error: 'Šio siuntimo nepavyksta perskaityti'
+      phase_pending: Laukia
+      phase_uploading: Siunčiama
+      phase_encrypting: Šifruojama
+      phase_done: Pristatyta
+      phase_failed: Nepavyko
+      phase_cancelled: Atšaukta
     phase:
       upload: Siuntimas
       encrypt: 'Šifruojama…'
@@ -728,6 +757,7 @@ files:
     upload_cancel_failed: 'Nepavyko atšaukti vykdomo įkėlimo.'
     upload_too_large: 'Failas viršija didžiausią leidžiamą dydį.'
     quota_exceeded: 'Saugyklos kvota šiam naudotojui pasiekta.'
+    upload_disk_wait: 'Nepakanka vietos kitam failui. Siuntimas laukia, kol šifravimas atlaisvins vietos.'
     public_not_allowed: 'Jūsų rolės neleidžia viešo matomumo.'
     storage_failed: 'Nepavyko išsaugoti užšifruoto failo.'
     runtime_permission_denied: 'Serveris negali rasyti i var/ (sifravimas, isskleidimas, failai). Tai ne rysio problema. Admin: sudo ./fix-runtime-permissions.sh --web-user www-data'

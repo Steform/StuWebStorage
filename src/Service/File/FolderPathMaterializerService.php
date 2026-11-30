@@ -188,10 +188,42 @@ final class FolderPathMaterializerService
      */
     public function hasFileNameConflict(int $ownerUserId, ?Folder $parent, string $fileName): bool
     {
-        $normalized = Folder::normalizeName($fileName);
-        if ($this->sharedFileRepository->findConflictingOwnedFileByNormalizedName($ownerUserId, $parent, $normalized, null) instanceof SharedFile) {
+        if ($this->findConflictingOwnedFile($ownerUserId, $parent, $fileName) instanceof SharedFile) {
             return true;
         }
+
+        return $this->hasFolderNameConflict($ownerUserId, $parent, $fileName);
+    }
+
+    /**
+     * @brief Owned file that already uses this display name in the folder. A folder of the same name is not a file.
+     * @param int $ownerUserId Owner user id.
+     * @param Folder|null $parent Parent folder.
+     * @param string $fileName Candidate display name.
+     * @return SharedFile|null
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function findConflictingOwnedFile(int $ownerUserId, ?Folder $parent, string $fileName): ?SharedFile
+    {
+        $normalized = Folder::normalizeName($fileName);
+        $existing = $this->sharedFileRepository->findConflictingOwnedFileByNormalizedName($ownerUserId, $parent, $normalized, null);
+
+        return $existing instanceof SharedFile ? $existing : null;
+    }
+
+    /**
+     * @brief Whether a folder already uses this name in the parent.
+     * @param int $ownerUserId Owner user id.
+     * @param Folder|null $parent Parent folder.
+     * @param string $fileName Candidate display name.
+     * @return bool
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function hasFolderNameConflict(int $ownerUserId, ?Folder $parent, string $fileName): bool
+    {
+        $normalized = Folder::normalizeName($fileName);
 
         return $this->folderRepository->findOneByOwnerParentAndNormalizedName($ownerUserId, $parent, $normalized) instanceof Folder;
     }

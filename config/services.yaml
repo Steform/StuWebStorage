@@ -187,6 +187,10 @@ services:
     arguments:
       $projectDir: '%kernel.project_dir%'
 
+  App\Service\File\UploadBatchService:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+
   App\Service\Download\DownloadGrantService:
     arguments:
       $appSecret: '%kernel.secret%'

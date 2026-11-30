@@ -15,7 +15,9 @@ Create folder, rename, delete, share, properties, filters, move, text editor, me
 
 ## Famille B — operation (OPS chrome required)
 
-`chunk_upload` (one file session) and `file_encrypt` (post-finalize job) are **separate** OPS types and center rows; legacy `upload_encrypt` is read-only in listings. Also: ZIP extract (after submit), archive prepare. Downloads use the native launcher only (not listed in the operations center).
+`chunk_upload` (one file session) and `file_encrypt` (post-finalize job) are the upload engines. One Send or drop is one `upload_batch` product row; the engines carry `payload.batchId` and stay hidden from the center while the parent snapshot is listable. They are not extra product rows. Legacy `upload_encrypt` is read-only in listings. Also: ZIP extract (after submit), archive prepare. Downloads use the native launcher only (not listed in the operations center).
+
+A running `upload_batch` uses the batch work counters (`workDone` / `workTotal`) for the bar, the ETA, and the single toast. Cancel, and purge of a running or cancelling batch, call the batch cancel sequence (`cancelling`, then active children, then a frozen `cancelled` row). Purge must not delete that row: `OperationsPurgeService` calls `cancelOpenBatches` before the engine purges. History **Détails** opens `FilesBatchInspect`. It does not call `FilesOperations.resume`. A terminal batch (`done`, `failed`, `cancelled`) that still reaches `resume` opens inspect and returns.
 
 A Famille B modal must have: title, Reduce (once `running`), close, cancel (when `cancelSupported`), live resume via `taskId`.
 
@@ -30,7 +32,7 @@ A Famille B modal must have: title, Reduce (once `running`), close, cancel (when
 - Purge all (`POST /files/operations/purge` + centre button): targets every non-`done` task still in the center.
 - Operations-center dropdown: **Active** (`pending`/`running`) vs **History** (`done`/`failed`/`cancelled`). Badge counts active only. No manual Hide — terminal rows stay in History.
 - **Mobile header (`< lg`):** the operations center is a Bootstrap `collapse` panel under the 3-slot bar (brand | OPS | burger), same chrome as `#storageNavCollapse`. Opening one panel closes the other. Do not use a Popper dropdown on mobile (it overlays / breaks the bar). Desktop ≥ `lg` keeps an anchored overlay under the OPS toggle.
-- **Ack L1 (encrypt-only):** `postServerAck` → `POST /files/operations/ack` is called only for normalized type `file_encrypt` after terminal toasts. Do not extend ack to `chunk_upload` without an explicit epic change. Chunk terminals may set `notified` client-side; ack is notify-only, not `remove` from History.
+- **Ack L1:** `postServerAck` → `POST /files/operations/ack` runs after the terminal toast for `upload_batch` and for a lone `file_encrypt`. A child `file_encrypt` whose parent batch is still the product row does not toast and does not ack. Do not extend ack to `chunk_upload`. Ack is notify-only, not `remove` from History. Chunk terminals may set `notified` client-side.
 - Cancel chunk: active upload → `POST /files/upload/cancel` with `upload_id`; encrypt cancel unchanged.
 - After successful `refresh()` with `status === 'ok'`, prune **all** local center/bus rows whose `taskId` is absent from GET `/files/operations` (E4 G1 full sync).
 - Terminal OPS metadata retention: 24h after `finished_at`; hide expired rows server-side on `GET /files/operations` (filter + opportunistic owner purge). CLI `app:operations:purge-expired` is optional maintenance only, not a product requirement.

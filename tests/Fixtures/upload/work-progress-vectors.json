@@ -1,0 +1,110 @@
+[
+  {
+    "name": "one_mebibyte_uploaded_beside_two_gibibytes",
+    "status": "running",
+    "items": [
+      {"expectedBytes": 1048576, "uploadBytes": 1048576, "encryptBytes": 0, "percent": 99},
+      {"expectedBytes": 2147483648, "uploadBytes": 0, "encryptBytes": 0}
+    ],
+    "workDone": 1048576,
+    "workTotal": 4297064448,
+    "percent": 0
+  },
+  {
+    "name": "one_mebibyte_fully_done_beside_two_gibibytes",
+    "status": "running",
+    "items": [
+      {"expectedBytes": 1048576, "uploadBytes": 1048576, "encryptBytes": 1048576},
+      {"expectedBytes": 2147483648, "uploadBytes": 0, "encryptBytes": 0}
+    ],
+    "workDone": 2097152,
+    "workTotal": 4297064448,
+    "percent": 0
+  },
+  {
+    "name": "encrypt_only_half",
+    "status": "running",
+    "items": [
+      {"expectedBytes": 1000, "uploadBytes": 1000, "encryptBytes": 500}
+    ],
+    "workDone": 1500,
+    "workTotal": 2000,
+    "percent": 75,
+    "lines": [
+      {"plainSize": 1000, "uploadBytes": 1000, "encryptBytes": 500, "percent": 75, "uploadPercent": 100, "encryptPercent": 50}
+    ]
+  },
+  {
+    "name": "cipher_tick_projected_onto_plain",
+    "status": "running",
+    "items": [
+      {"expectedBytes": 100, "uploadBytes": 0, "encryptBytes": 150, "encryptIsCipher": true, "cipherTotal": 200}
+    ],
+    "workDone": 75,
+    "workTotal": 200,
+    "percent": 37,
+    "bounded": [
+      {"plainSize": 100, "reported": 150, "reportedIsCipher": true, "cipherTotal": 200, "plain": 75},
+      {"plainSize": 100, "reported": 150, "reportedIsCipher": false, "cipherTotal": 0, "plain": 100},
+      {"plainSize": 0, "reported": 10, "reportedIsCipher": false, "cipherTotal": 0, "plain": 0}
+    ]
+  },
+  {
+    "name": "zero_byte_lot_running",
+    "status": "running",
+    "items": [
+      {"expectedBytes": 0, "uploadBytes": 0, "encryptBytes": 0}
+    ],
+    "workDone": 0,
+    "workTotal": 0,
+    "percent": 0,
+    "lines": [
+      {"plainSize": 0, "uploadBytes": 0, "encryptBytes": 0, "percent": 100, "uploadPercent": 100, "encryptPercent": 100}
+    ]
+  },
+  {
+    "name": "zero_byte_lot_done",
+    "status": "done",
+    "items": [
+      {"expectedBytes": 0, "uploadBytes": 0, "encryptBytes": 0}
+    ],
+    "workDone": 0,
+    "workTotal": 0,
+    "percent": 100
+  },
+  {
+    "name": "failed_after_full_upload",
+    "status": "failed",
+    "items": [
+      {"expectedBytes": 100, "uploadBytes": 100, "encryptBytes": 40, "phase": "failed"}
+    ],
+    "workDone": 140,
+    "workTotal": 200,
+    "percent": 70
+  },
+  {
+    "name": "cancel_keeps_pending_in_the_denominator",
+    "status": "cancelled",
+    "items": [
+      {"expectedBytes": 100, "uploadBytes": 100, "encryptBytes": 100, "phase": "done"},
+      {"expectedBytes": 300, "uploadBytes": 0, "encryptBytes": 0, "phase": "pending"}
+    ],
+    "workDone": 200,
+    "workTotal": 800,
+    "percent": 25
+  },
+  {
+    "name": "pending_sibling_stays_in_the_denominator",
+    "status": "running",
+    "items": [
+      {"expectedBytes": 100, "uploadBytes": 100, "encryptBytes": 0, "phase": "encrypting"},
+      {"expectedBytes": 100, "uploadBytes": 0, "encryptBytes": 0, "phase": "pending"}
+    ],
+    "workDone": 100,
+    "workTotal": 400,
+    "percent": 25,
+    "lines": [
+      {"plainSize": 100, "uploadBytes": 100, "encryptBytes": 0, "percent": 50, "uploadPercent": 100, "encryptPercent": 0}
+    ]
+  }
+]

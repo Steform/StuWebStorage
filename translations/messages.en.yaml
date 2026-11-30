@@ -346,10 +346,15 @@ files:
       filter_system_hint: 'Excludes node_modules, .git, __pycache__, .DS_Store, and Thumbs.db.'
       global_label: 'File %current% of %total%'
       global_bytes: '%done% / %total%'
+      phase_detail: 'Upload %upload%% · Encryption %encrypt%%'
       eta_calculating: 'Estimating time left…'
       eta_remaining: '~%duration% left'
       eta_speed: '%speed%/s'
       eta_line: '%speed% · %eta%'
+      eta_work_calculating: 'Estimating remaining work time…'
+      eta_work_remaining: '~%duration% left'
+      eta_work_speed: '%speed%/s of work'
+      eta_work_line: '%speed% · %eta%'
       eta_unit_s: s
       eta_unit_m: min
       eta_unit_h: h
@@ -464,6 +469,7 @@ files:
     dismiss_cancel: 'Cancel operation'
     toast_done: 'Operation finished: %name%'
     toast_failed: 'Operation failed: %name%'
+    toast_cancelled: 'Operation cancelled: %name%'
     tab_warning: 'Network upload stops if you close the tab; encryption already started continues on the server.'
     types:
       chunk_upload: Upload
@@ -471,6 +477,29 @@ files:
       upload_encrypt: Encryption
       zip_extract: Extraction
       archive_prepare: Archive
+      upload_batch: Upload
+    batch_label_one: '1 file · %size%'
+    batch_label: '%count% files · %size%'
+    batch_label_cancelled: '%done% delivered, %cancelled% cancelled, %failed% failed'
+    inspect:
+      details: Details
+      close: Close
+      close_aria: 'Close the details'
+      finished: 'Closed on %date%'
+      work: '%done% / %total%'
+      phases: '%pending% pending · %uploading% uploading · %encrypting% encrypting · %done% delivered · %failed% failed · %cancelled% cancelled'
+      delivered: Delivered
+      page: '%from%–%to% of %total%'
+      prev: Previous
+      next: Next
+      empty: 'No file in this batch'
+      error: 'This batch cannot be read'
+      phase_pending: Pending
+      phase_uploading: Uploading
+      phase_encrypting: Encrypting
+      phase_done: Delivered
+      phase_failed: Failed
+      phase_cancelled: Cancelled
     phase:
       upload: Sending
       encrypt: 'Encrypting…'
@@ -793,6 +822,7 @@ files:
     upload_chunk_too_large: 'Upload chunk exceeds the server PHP limit (raise upload_max_filesize and post_max_size).'
     quota_exceeded: 'Storage quota reached for this user.'
     disk_full: 'Not enough free disk space to upload and encrypt this file.'
+    upload_disk_wait: 'Not enough free disk for the next file yet. The upload waits while encryption frees space.'
     public_not_allowed: 'Your roles do not allow public visibility.'
     storage_failed: 'Could not store the encrypted file.'
     runtime_permission_denied: 'The server cannot write under var/ (encryption, extract, files). This is not a connection problem. As admin: sudo ./fix-runtime-permissions.sh --web-user www-data'

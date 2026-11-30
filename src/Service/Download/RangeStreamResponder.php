@@ -54,6 +54,21 @@ final class RangeStreamResponder
             $resource->prepareForDelivery();
         } catch (\RuntimeException $e) {
             $code = $e->getMessage();
+            // #region agent log
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+                'sessionId' => '4c097e',
+                'runId' => 'pre-fix',
+                'hypothesisId' => 'B',
+                'location' => 'RangeStreamResponder.php:prepareForDelivery',
+                'message' => 'prepareForDelivery failed',
+                'data' => [
+                    'code' => substr($code, 0, 200),
+                    'mapped503' => $code === 'download.index_missing' || $code === 'download.index_corrupt' || $code === 'download.php_int_32',
+                    'previous' => $e->getPrevious() !== null ? substr($e->getPrevious()->getMessage(), 0, 200) : '',
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            // #endregion
             if ($code === 'download.index_missing' || $code === 'download.index_corrupt' || $code === 'download.php_int_32') {
                 $phase = $code === 'download.index_missing' ? 'index_missing' : 'index_corrupt';
                 $this->downloadDiagnosticLogger->log($downloadId, $phase, 'error', array_merge($diagContext, [
@@ -150,6 +165,7 @@ final class RangeStreamResponder
         $startedAt = microtime(true);
         $bytesSent = 0;
         $aborted = false;
+        $devRateBytesPerSec = $this->resolveDevDownloadRateBytesPerSec();
 
         $response = new StreamedResponse(function () use (
             $resource,
@@ -160,6 +176,7 @@ final class RangeStreamResponder
             $size,
             $status,
             $startedAt,
+            $devRateBytesPerSec,
             &$bytesSent,
             &$aborted,
         ): void {
@@ -180,13 +197,32 @@ final class RangeStreamResponder
                     $aborted = true;
                     throw new \RuntimeException('download.client_aborted');
                 }
-                $resource->readRange($start, $length, function (string $chunk) use (&$bytesSent, &$aborted): void {
-                    $this->emitChunk($chunk, $bytesSent, $aborted);
+                $resource->readRange($start, $length, function (string $chunk) use (&$bytesSent, &$aborted, $devRateBytesPerSec): void {
+                    $this->emitChunk($chunk, $bytesSent, $aborted, $devRateBytesPerSec);
                 });
             } catch (\Throwable $e) {
                 if ($e->getMessage() === 'download.client_aborted') {
                     $aborted = true;
                 } else {
+                    // #region agent log
+                    @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+                        'sessionId' => '4c097e',
+                        'runId' => 'pre-fix',
+                        'hypothesisId' => 'D',
+                        'location' => 'RangeStreamResponder.php:stream',
+                        'message' => 'stream callback failed',
+                        'data' => [
+                            'class' => $e::class,
+                            'error' => substr($e->getMessage(), 0, 400),
+                            'file' => basename($e->getFile()),
+                            'line' => $e->getLine(),
+                            'bytesSent' => $bytesSent,
+                            'start' => $start,
+                            'length' => $length,
+                        ],
+                        'timestamp' => (int) round(microtime(true) * 1000),
+                    ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+                    // #endregion
                     $this->downloadDiagnosticLogger->log($downloadId, 'stream_failed', 'error', array_merge($diagContext, [
                         'bytesTotal' => $size,
                         'bytesSent' => $bytesSent,
@@ -265,12 +301,13 @@ final class RangeStreamResponder
      * @param string $chunk Plaintext piece.
      * @param int $bytesSent Bytes already echoed, updated in place.
      * @param bool $aborted Whether the client has gone, updated in place.
+     * @param int $devRateBytesPerSec Apache dev throttle (0 = unlimited).
      * @return void
      * @throws \RuntimeException When the client aborted (`download.client_aborted`).
      * @date 2026-11-27
      * @author Stephane H.
      */
-    private function emitChunk(string $chunk, int &$bytesSent, bool &$aborted): void
+    private function emitChunk(string $chunk, int &$bytesSent, bool &$aborted, int $devRateBytesPerSec = 0): void
     {
         if ($aborted) {
             throw new \RuntimeException('download.client_aborted');
@@ -288,16 +325,40 @@ final class RangeStreamResponder
             }
             $piece = substr($chunk, $offset, 65536);
             echo $piece;
-            $bytesSent += strlen($piece);
+            $pieceLen = strlen($piece);
+            $bytesSent += $pieceLen;
+            if ($devRateBytesPerSec > 0 && $pieceLen > 0) {
+                usleep((int) round($pieceLen * 1_000_000 / $devRateBytesPerSec));
+            }
             if (function_exists('flush')) {
                 @flush();
             }
-            $offset += strlen($piece);
+            $offset += $pieceLen;
             if (connection_aborted()) {
                 $aborted = true;
                 throw new \RuntimeException('download.client_aborted');
             }
         }
+    }
+
+    /**
+     * @brief Resolve Apache dev throttle (B/s) for /dl/* after mod_rewrite to index.php.
+     * @return int Bytes per second (0 = unlimited).
+     * @date 2026-11-29
+     * @author Stephane H.
+     */
+    private function resolveDevDownloadRateBytesPerSec(): int
+    {
+        foreach (['DOWNLOAD_DEV_RATE_BYTES_PER_SEC', 'REDIRECT_DOWNLOAD_DEV_RATE_BYTES_PER_SEC'] as $key) {
+            $raw = $_SERVER[$key] ?? null;
+            if ($raw === null || $raw === '' || !is_numeric($raw)) {
+                continue;
+            }
+
+            return (int) $raw;
+        }
+
+        return 0;
     }
 
     /**

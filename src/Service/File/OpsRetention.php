@@ -26,7 +26,7 @@ final class OpsRetention
      */
     public static function isActiveOpsStatus(string $status): bool
     {
-        return $status === 'running' || $status === 'pending';
+        return $status === 'running' || $status === 'pending' || $status === 'cancelling';
     }
 
     /**

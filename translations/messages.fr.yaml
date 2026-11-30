@@ -346,10 +346,15 @@ files:
       filter_system_hint: 'Exclut node_modules, .git, __pycache__, .DS_Store et Thumbs.db.'
       global_label: 'Fichier %current% sur %total%'
       global_bytes: '%done% / %total%'
+      phase_detail: 'Envoi %upload%% · Chiffrement %encrypt%%'
       eta_calculating: 'Calcul du temps restant…'
       eta_remaining: '~%duration% restantes'
       eta_speed: '%speed%/s'
       eta_line: '%speed% · %eta%'
+      eta_work_calculating: 'Calcul du temps restant du lot…'
+      eta_work_remaining: '~%duration% restantes'
+      eta_work_speed: '%speed%/s de travail'
+      eta_work_line: '%speed% · %eta%'
       eta_unit_s: s
       eta_unit_m: min
       eta_unit_h: h
@@ -464,6 +469,7 @@ files:
     dismiss_cancel: 'Annuler l''operation'
     toast_done: 'Operation terminee : %name%'
     toast_failed: 'Operation echouee : %name%'
+    toast_cancelled: 'Operation annulee : %name%'
     tab_warning: 'L''envoi reseau s''arrete si vous fermez l''onglet ; le chiffrement deja lance continue sur le serveur.'
     types:
       chunk_upload: Envoi
@@ -471,6 +477,29 @@ files:
       upload_encrypt: Chiffrement
       zip_extract: Extraction
       archive_prepare: Archive
+      upload_batch: Envoi
+    batch_label_one: '1 fichier · %size%'
+    batch_label: '%count% fichiers · %size%'
+    batch_label_cancelled: '%done% livrés, %cancelled% annulés, %failed% en échec'
+    inspect:
+      details: Détails
+      close: Fermer
+      close_aria: 'Fermer le détail'
+      finished: 'Clos le %date%'
+      work: '%done% / %total%'
+      phases: '%pending% en attente · %uploading% en envoi · %encrypting% en chiffrement · %done% livrés · %failed% en échec · %cancelled% annulés'
+      delivered: Livré
+      page: '%from%–%to% sur %total%'
+      prev: Précédent
+      next: Suivant
+      empty: 'Aucun fichier dans ce lot'
+      error: 'Impossible de lire ce lot'
+      phase_pending: 'En attente'
+      phase_uploading: Envoi
+      phase_encrypting: Chiffrement
+      phase_done: Livré
+      phase_failed: Échec
+      phase_cancelled: Annulé
     phase:
       upload: Envoi
       encrypt: 'Chiffrement…'
@@ -793,6 +822,7 @@ files:
     upload_chunk_too_large: 'Morceau d''envoi trop volumineux pour la configuration PHP du serveur (augmentez upload_max_filesize et post_max_size).'
     quota_exceeded: 'Quota de stockage atteint pour cet utilisateur.'
     disk_full: 'Espace disque insuffisant pour telecharger et chiffrer ce fichier.'
+    upload_disk_wait: 'Espace disque trop juste pour le fichier suivant. L''envoi attend que le chiffrement libere de la place.'
     public_not_allowed: 'Vos roles ne permettent pas la visibilite publique.'
     storage_failed: 'Impossible d''enregistrer le fichier chiffre.'
     runtime_permission_denied: 'Le serveur n''a pas le droit d''ecrire sous var/ (chiffrement, extraction, fichiers). Ce n''est pas un probleme de connexion. En administrateur : sudo ./fix-runtime-permissions.sh --web-user www-data'

@@ -458,6 +458,22 @@ class PublicDownloadController
         }
         $storagePath = $sharedFile->getStoragePath();
         if ($storagePath === '' || !is_readable($storagePath)) {
+            // #region agent log
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+                'sessionId' => '4c097e',
+                'runId' => 'pre-fix',
+                'hypothesisId' => 'A',
+                'location' => 'PublicDownloadController.php:downloadFile',
+                'message' => 'explicit 500 public storage unreadable',
+                'data' => [
+                    'fileId' => (int) ($sharedFile->getId() ?? 0),
+                    'pathEmpty' => $storagePath === '',
+                    'exists' => $storagePath !== '' && file_exists($storagePath),
+                    'readable' => $storagePath !== '' && is_readable($storagePath),
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            // #endregion
             return new Response('', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 

@@ -8,7 +8,7 @@
 | Date | 2026-11-09 (révision documentaire E6 : 2026-11-27 ; chrome mobile US-19 : 2026-11-27) |
 | Projet | StuWebStorage (Symfony 8.1 / PHP 8.4 / JS vanilla / Bootstrap 5) |
 | Remplace / complète | L’ancien centre « encrypt seulement » est remplacé par le **Centre des opérations** unifié. `EPIC-ENC` décrit le job chiffrement ; OPS décrit l’**UI** et le **contrat liste**. |
-| Lié à | `EPIC-ENC` (`file_encrypt`), `EPIC-ETA` (`transfer-eta.js`), `EPIC-DL100` (téléchargement **natif** listing, **hors** centre OPS), `EPIC-OPS-PURGE` |
+| Lié à | `EPIC-ENC` (`file_encrypt`), `EPIC-ETA` (`transfer-eta.js`), `EPIC-DL100` (téléchargement **natif** listing, **hors** centre OPS), `EPIC-OPS-PURGE`, `EPIC-UP-BATCH` (suite **proposée** : une ligne produit par geste d’envoi ; les moteurs 4b restent) |
 | Règle | `.cursor/rules/operations-center.mdc` |
 | Référence technique | `operation-center-audit/` (détail livraison E2–E5.8) |
 | Index | [`docs/epics/README.md`](./README.md) |
@@ -337,6 +337,12 @@ L’exigence « modal téléchargement réductible dans le centre » est **abrog
 ### 8.3 Legacy `upload_encrypt`
 
 - Lecture liste / compat ; pas d’objectif produit de recréer des jobs monolithiques.
+
+### 8.4 Suite surface produit — EPIC-UP-BATCH
+
+US-17 décrit les moteurs livrés. Le geste utilisateur « Envoyer / déposer plusieurs fichiers = une opération » n’est **pas** livré ici.
+
+Spécification : [EPIC-UP-BATCH](./EPIC-UP-BATCH-envoi-groupe.md), contrat [`docs/upload/`](../upload/README.md). Tant que UP-BATCH n’est pas implémenté, le centre continue d’afficher `chunk_upload` et `file_encrypt`. Ne pas lire US-17 comme l’interdiction d’un parent `upload_batch`.
 
 ---
 

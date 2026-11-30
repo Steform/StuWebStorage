@@ -47,6 +47,9 @@ final class UploadFinalizeOrchestrationService
         try {
             $task = $this->uploadEncryptJobService->createFromUploadSession($ownerUserId, $uploadId, $maxUploadBytes);
         } catch (\RuntimeException $e) {
+            if ($e->getMessage() === UploadBatchService::EXCEPTION_ENCRYPT_REFUSED) {
+                throw $e;
+            }
             $this->writeFailedSnapshotBestEffort($ownerUserId, $uploadId, $e);
             throw $e;
         }

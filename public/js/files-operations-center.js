@@ -102,7 +102,7 @@
      */
     function isTaskActive(task) {
         var status = String((task && task.status) || '');
-        return status === 'running' || status === 'pending';
+        return status === 'running' || status === 'pending' || status === 'cancelling';
     }
 
     /**
@@ -478,7 +478,7 @@
                 }
             });
             actions.appendChild(resumeBtn);
-            if (task.cancelSupported && task.status === 'running') {
+            if (task.cancelSupported && (task.status === 'running' || task.status === 'cancelling')) {
                 var cancelBtn = document.createElement('button');
                 cancelBtn.type = 'button';
                 cancelBtn.className = 'btn btn-sm btn-outline-danger';
@@ -492,6 +492,20 @@
                 });
                 actions.appendChild(cancelBtn);
             }
+        } else if (String((task && task.type) || '') === 'upload_batch') {
+            var detailsBtn = document.createElement('button');
+            detailsBtn.type = 'button';
+            detailsBtn.className = 'btn btn-sm btn-outline-secondary';
+            detailsBtn.textContent = root.getAttribute('data-msg-details') || '';
+            detailsBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeOpsPanel();
+                if (window.FilesBatchInspect && typeof window.FilesBatchInspect.open === 'function') {
+                    window.FilesBatchInspect.open(String(task.taskId || ''));
+                }
+            });
+            actions.appendChild(detailsBtn);
         } else if (isFailedEncryptRetry(task)) {
             var retryBtn = document.createElement('button');
             retryBtn.type = 'button';
@@ -657,6 +671,31 @@
     }
 
     /**
+     * @brief Remove child rows linked to a batch that was just cancelled.
+     * @param {string} batchId Batch id.
+     * @return {void}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function dropBatchChildren(batchId) {
+        var id = String(batchId || '');
+        if (id === '') {
+            return;
+        }
+        Object.keys(tasks).forEach(function (taskId) {
+            var row = tasks[taskId];
+            var payload = row && row.payload;
+            if (!row || String(row.type || '') === 'upload_batch') {
+                return;
+            }
+            if (payload && String(payload.batchId || '') === id) {
+                delete tasks[taskId];
+            }
+        });
+        render();
+    }
+
+    /**
      * @brief Mark encrypt jobs notified on the server without removing history lines.
      * @param {string[]} ids Task ids.
      * @return {void}
@@ -689,27 +728,77 @@
      * @date 2026-11-09
      * @author Stephane H.
      */
+    /**
+     * @brief Batch id carried by a child engine row.
+     * @param {object} task Task payload.
+     * @return {string}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function linkedBatchId(task) {
+        var payload = task && task.payload;
+        if (payload && payload.batchId) {
+            return String(payload.batchId);
+        }
+        if (task && task.batchId) {
+            return String(task.batchId);
+        }
+
+        return '';
+    }
+
+    /**
+     * @brief True when this row is an engine child and the batch is still the product line.
+     * @param {object} task Task payload.
+     * @return {boolean}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function batchChildWhileParentVisible(task) {
+        if (!task || normalizeTaskType(task.type) === 'upload_batch') {
+            return false;
+        }
+        var batchId = linkedBatchId(task);
+        if (batchId === '') {
+            return false;
+        }
+        var parent = tasks[batchId];
+
+        return !!(parent && String(parent.type || '') === 'upload_batch');
+    }
+
     function maybeToast(task) {
         if (!isTaskHistory(task)) {
+            return;
+        }
+        if (batchChildWhileParentVisible(task)) {
             return;
         }
         if (task._opsToastShown || task.notified) {
             return;
         }
-        if (task.status !== 'done' && task.status !== 'failed') {
+        var kind = normalizeTaskType(task.type);
+        var status = String(task.status || '');
+        var terminal = status === 'done' || status === 'failed';
+        if (kind === 'upload_batch' && status === 'cancelled') {
+            terminal = true;
+        }
+        if (!terminal) {
             return;
         }
-        var tpl = task.status === 'done'
+        var tpl = status === 'done'
             ? (root.getAttribute('data-msg-toast-done') || '')
-            : (root.getAttribute('data-msg-toast-failed') || '');
+            : (status === 'cancelled'
+                ? (root.getAttribute('data-msg-toast-cancelled') || '')
+                : (root.getAttribute('data-msg-toast-failed') || ''));
         var msg = tpl.split('%name%').join(String(task.label || ''));
+        var tone = status === 'done' ? 'success' : (status === 'cancelled' ? 'warning' : 'danger');
         if (msg && window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function') {
-            window.AppFlashToasts.push(task.status === 'done' ? 'success' : 'danger', msg);
+            window.AppFlashToasts.push(tone, msg);
         }
         task._opsToastShown = true;
         task.notified = true;
-        var ackType = normalizeTaskType(task.type);
-        if (ackType === CANONICAL_ENCRYPT_TYPE) {
+        if (kind === 'upload_batch' || kind === CANONICAL_ENCRYPT_TYPE) {
             postServerAck([task.taskId]);
         }
     }
@@ -822,6 +911,7 @@
     window.FilesOperationsCenter = {
         upsert: upsert,
         remove: remove,
+        dropBatchChildren: dropBatchChildren,
         refresh: refresh,
         purgeAll: runPurgeAll
     };

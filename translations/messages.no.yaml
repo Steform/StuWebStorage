@@ -338,11 +338,16 @@ files:
       filter_system_label: 'Ignorer systemmapper'
       filter_system_hint: 'Ekskluderer node_modules, .git, __pycache__, .DS_Store og Thumbs.db.'
       global_label: 'Fil %current% av %total%'
+      phase_detail: 'Opplasting %upload%% · Kryptering %encrypt%%'
       global_bytes: '%done% / %total%'
       eta_calculating: 'Beregner gjenstående tid…'
       eta_remaining: '~%duration% igjen'
       eta_speed: '%speed%/s'
       eta_line: '%speed% · %eta%'
+      eta_work_calculating: 'Beregner gjenstående arbeidstid…'
+      eta_work_remaining: '~%duration% igjen'
+      eta_work_speed: '%speed%/s arbeid'
+      eta_work_line: '%speed% · %eta%'
       eta_unit_s: s
       eta_unit_m: min
       eta_unit_h: t
@@ -411,6 +416,7 @@ files:
     dismiss_cancel: 'Avbryt operasjon'
     toast_done: 'Operasjon fullført: %name%'
     toast_failed: 'Operasjon mislyktes: %name%'
+    toast_cancelled: 'Operasjon avbrutt: %name%'
     tab_warning: 'Nettverksopplasting stopper hvis du lukker fanen; kryptering som allerede er startet fortsetter på serveren.'
     types:
       chunk_upload: Opplasting
@@ -418,6 +424,29 @@ files:
       upload_encrypt: Kryptering
       zip_extract: Utpakking
       archive_prepare: Arkiv
+      upload_batch: Opplasting
+    batch_label_one: '1 fil · %size%'
+    batch_label: '%count% filer · %size%'
+    batch_label_cancelled: '%done% levert, %cancelled% avbrutt, %failed% feilet'
+    inspect:
+      details: Detaljer
+      close: Lukk
+      close_aria: 'Lukk detaljene'
+      finished: 'Lukket %date%'
+      work: '%done% / %total%'
+      phases: '%pending% venter · %uploading% opplasting · %encrypting% kryptering · %done% levert · %failed% feilet · %cancelled% avbrutt'
+      delivered: Levert
+      page: '%from%–%to% av %total%'
+      prev: Forrige
+      next: Neste
+      empty: 'Ingen fil i denne sendingen'
+      error: 'Denne sendingen kan ikke leses'
+      phase_pending: Venter
+      phase_uploading: Opplasting
+      phase_encrypting: Kryptering
+      phase_done: Levert
+      phase_failed: Feilet
+      phase_cancelled: Avbrutt
     phase:
       upload: Sending
       encrypt: 'Krypterer…'
@@ -728,6 +757,7 @@ files:
     upload_cancel_failed: 'Kunne ikke avbryte opplastingen som pågår.'
     upload_too_large: 'Filen overskrider maksimal størrelse.'
     quota_exceeded: 'Lagringskvote nådd for denne brukeren.'
+    upload_disk_wait: 'Ikke nok ledig disk til neste fil. Opplastingen venter mens kryptering frigjør plass.'
     public_not_allowed: 'Rollene dine tillater ikke offentlig synlighet.'
     storage_failed: 'Kunne ikke lagre den krypterte filen.'
     runtime_permission_denied: 'Serveren kan ikke skrive under var/ (kryptering, utpakking, filer). Dette er ikke et tilkoblingsproblem. Som admin: sudo ./fix-runtime-permissions.sh --web-user www-data'

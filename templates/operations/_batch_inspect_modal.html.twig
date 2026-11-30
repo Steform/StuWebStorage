@@ -1,0 +1,46 @@
+{# Read-only batch history. Not Famille B: close only, no reduce, cancel, send, retry, or download. #}
+{% set currentLocale = currentLocale|default(app.request.locale|default('fr')) %}
+<div class="modal fade" id="filesBatchInspectModal" tabindex="-1" aria-labelledby="filesBatchInspectTitle" aria-hidden="true"
+    data-files-batch-inspect-url-template="{{ path('files_operations_batch', {batchId: '00000000000000000000000000000000'}) }}"
+    data-files-batch-inspect-page-size="50"
+    data-msg-finished="{{ 'files.ops.inspect.finished'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-msg-work="{{ 'files.ops.inspect.work'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-msg-phases="{{ 'files.ops.inspect.phases'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-msg-page="{{ 'files.ops.inspect.page'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-msg-empty="{{ 'files.ops.inspect.empty'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-msg-error="{{ 'files.ops.inspect.error'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-msg-delivered="{{ 'files.ops.inspect.delivered'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-msg-phase-detail="{{ 'files.upload.multi.phase_detail'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-status-done="{{ 'files.ops.status.done'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-status-failed="{{ 'files.ops.status.failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-status-cancelled="{{ 'files.ops.status.cancelled'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-phase-pending="{{ 'files.ops.inspect.phase_pending'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-phase-uploading="{{ 'files.ops.inspect.phase_uploading'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-phase-encrypting="{{ 'files.ops.inspect.phase_encrypting'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-phase-done="{{ 'files.ops.inspect.phase_done'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-phase-failed="{{ 'files.ops.inspect.phase_failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+    data-phase-cancelled="{{ 'files.ops.inspect.phase_cancelled'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+>
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="filesBatchInspectTitle"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ 'files.ops.inspect.close_aria'|trans({}, 'messages', currentLocale) }}"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-1" data-files-batch-inspect-meta></p>
+                <p class="small mb-3" data-files-batch-inspect-phases></p>
+                <p class="alert alert-danger d-none" data-files-batch-inspect-error role="alert"></p>
+                <ul class="list-unstyled mb-0" data-files-batch-inspect-list></ul>
+                <div class="justify-content-between align-items-center gap-2 mt-3" data-files-batch-inspect-pager hidden>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-files-batch-inspect-prev>{{ 'files.ops.inspect.prev'|trans({}, 'messages', currentLocale) }}</button>
+                    <span class="small text-muted" data-files-batch-inspect-page></span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-files-batch-inspect-next>{{ 'files.ops.inspect.next'|trans({}, 'messages', currentLocale) }}</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{ 'files.ops.inspect.close'|trans({}, 'messages', currentLocale) }}</button>
+            </div>
+        </div>
+    </div>
+</div>

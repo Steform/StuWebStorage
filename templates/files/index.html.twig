@@ -376,10 +376,15 @@
         data-msg-xhr-permission-error="{{ 'files.flash.runtime_permission_denied'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-global-label="{{ 'files.upload.multi.global_label'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-global-bytes="{{ 'files.upload.multi.global_bytes'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+        data-msg-multi-phase-detail="{{ 'files.upload.multi.phase_detail'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-eta-calculating="{{ 'files.upload.multi.eta_calculating'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-eta-remaining="{{ 'files.upload.multi.eta_remaining'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-eta-speed="{{ 'files.upload.multi.eta_speed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-eta-line="{{ 'files.upload.multi.eta_line'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+        data-msg-multi-eta-work-calculating="{{ 'files.upload.multi.eta_work_calculating'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+        data-msg-multi-eta-work-remaining="{{ 'files.upload.multi.eta_work_remaining'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+        data-msg-multi-eta-work-speed="{{ 'files.upload.multi.eta_work_speed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+        data-msg-multi-eta-work-line="{{ 'files.upload.multi.eta_work_line'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-eta-unit-s="{{ 'files.upload.multi.eta_unit_s'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-eta-unit-m="{{ 'files.upload.multi.eta_unit_m'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-eta-unit-h="{{ 'files.upload.multi.eta_unit_h'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
@@ -402,6 +407,10 @@
         data-files-upload-max-files-block="{{ 2000 }}"
         data-files-upload-max-files-warn="{{ 500 }}"
         data-files-upload-max-bytes="{{ maxUploadBytes }}"
+        data-files-upload-batch-url="{{ path('files_upload_batch') }}"
+        data-files-upload-batch-finish-url-template="{{ path('files_upload_batch_finish', {batchId: '00000000000000000000000000000000'}) }}"
+        data-files-upload-batch-cancel-url-template="{{ path('files_operations_batch_cancel', {batchId: '00000000000000000000000000000000'}) }}"
+        data-files-operations-batch-url-template="{{ path('files_operations_batch', {batchId: '00000000000000000000000000000000'}) }}"
         data-files-upload-session-url="{{ path('files_upload_session') }}"
         data-files-upload-chunk-url="{{ path('files_upload_chunk') }}"
         data-files-upload-finalize-url="{{ path('files_upload_finalize') }}"
@@ -629,6 +638,7 @@
         <script src="{{ asset('js/transfer-eta.js') }}?v=20261109c" defer></script>
         <script src="{{ asset('js/files-download-launcher.js') }}?v=20261109" defer></script>
         <script src="{{ asset('js/files-archive-flow.js') }}?v=20261109b" defer></script>
+        <script src="{{ asset('js/upload-work.js') }}?v={{ 'now'|date('U') }}" defer></script>
         <script src="{{ asset('js/files-space.js') }}?v={{ 'now'|date('U') }}" defer></script>
         <script src="{{ asset('js/files-ui-preferences.js') }}?v=20260630-mobile-prefs" defer></script>
 {% endblock %}

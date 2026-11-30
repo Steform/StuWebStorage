@@ -9,6 +9,7 @@
 | Projet | StuWebStorage (Symfony 8.1 / PHP 8.4 / JS vanilla) |
 | Règle associée | `.cursor/rules/transfer-eta.mdc` |
 | Suite crypto | `EPIC-ENC-progression-chiffrement.md` (progression + ETA **pendant le chiffrement** finalize ; règle `.cursor/rules/crypto-progress-eta.mdc`) |
+| Suite envoi groupé | **Proposé** — [EPIC-UP-BATCH](./EPIC-UP-BATCH-envoi-groupe.md) US-08 : un estimateur sur le travail du lot `(workDone, workTotal)`, pas une réinitialisation par fichier. Formule : [`docs/upload/02-modele-cible.md` §2.4](../upload/02-modele-cible.md). |
 
 ---
 

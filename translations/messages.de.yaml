@@ -338,11 +338,16 @@ files:
       filter_system_label: 'Systemordner ignorieren'
       filter_system_hint: 'Schliesst node_modules, .git, __pycache__, .DS_Store und Thumbs.db aus.'
       global_label: 'Datei %current% von %total%'
+      phase_detail: 'Upload %upload%% · Verschluesselung %encrypt%%'
       global_bytes: '%done% / %total%'
       eta_calculating: 'Restzeit wird berechnet…'
       eta_remaining: '~%duration% verbleibend'
       eta_speed: '%speed%/s'
       eta_line: '%speed% · %eta%'
+      eta_work_calculating: 'Restliche Arbeitszeit wird berechnet…'
+      eta_work_remaining: '~%duration% verbleibend'
+      eta_work_speed: '%speed%/s Arbeit'
+      eta_work_line: '%speed% · %eta%'
       eta_unit_s: s
       eta_unit_m: Min
       eta_unit_h: h
@@ -411,6 +416,7 @@ files:
     dismiss_cancel: 'Operation abbrechen'
     toast_done: 'Operation abgeschlossen: %name%'
     toast_failed: 'Operation fehlgeschlagen: %name%'
+    toast_cancelled: 'Operation abgebrochen: %name%'
     tab_warning: 'Der Netzwerk-Upload stoppt, wenn Sie den Tab schliessen; eine bereits gestartete Verschluesselung laeuft auf dem Server weiter.'
     types:
       chunk_upload: Upload
@@ -418,6 +424,29 @@ files:
       upload_encrypt: Verschluesselung
       zip_extract: Entpacken
       archive_prepare: Archiv
+      upload_batch: Upload
+    batch_label_one: '1 Datei · %size%'
+    batch_label: '%count% Dateien · %size%'
+    batch_label_cancelled: '%done% geliefert, %cancelled% abgebrochen, %failed% fehlgeschlagen'
+    inspect:
+      details: Details
+      close: Schliessen
+      close_aria: 'Detail schliessen'
+      finished: 'Beendet am %date%'
+      work: '%done% / %total%'
+      phases: '%pending% wartend · %uploading% Upload · %encrypting% Verschluesselung · %done% geliefert · %failed% fehlgeschlagen · %cancelled% abgebrochen'
+      delivered: Geliefert
+      page: '%from%–%to% von %total%'
+      prev: Zurueck
+      next: Weiter
+      empty: 'Keine Datei in diesem Stapel'
+      error: 'Dieser Stapel kann nicht gelesen werden'
+      phase_pending: Wartend
+      phase_uploading: Upload
+      phase_encrypting: Verschluesselung
+      phase_done: Geliefert
+      phase_failed: Fehlgeschlagen
+      phase_cancelled: Abgebrochen
     phase:
       upload: Senden
       encrypt: 'Verschluesselung…'
@@ -728,6 +757,7 @@ files:
     upload_cancel_failed: 'Der laufende Upload konnte nicht abgebrochen werden.'
     upload_too_large: 'Datei ueberschreitet die maximale Groesse.'
     quota_exceeded: 'Speicherkontingent fuer diesen Benutzer erreicht.'
+    upload_disk_wait: 'Nicht genug freier Speicher fuer die naechste Datei. Der Upload wartet, bis die Verschluesselung Platz schafft.'
     public_not_allowed: 'Ihre Rollen erlauben keine oeffentliche Sichtbarkeit.'
     storage_failed: 'Verschluesselte Datei konnte nicht gespeichert werden.'
     runtime_permission_denied: 'Der Server darf unter var/ nicht schreiben (Verschluesselung, Entpacken, Dateien). Das ist kein Verbindungsproblem. Als Admin: sudo ./fix-runtime-permissions.sh --web-user www-data'

@@ -30,6 +30,7 @@ final class ChunkUploadOpsService
         private readonly ChunkedUploadService $chunkedUploadService,
         #[Autowire(service: 'monolog.logger.upload')]
         private readonly LoggerInterface $uploadLogger,
+        private readonly ?UploadBatchService $uploadBatchService = null,
     ) {
     }
 
@@ -373,8 +374,25 @@ final class ChunkUploadOpsService
                 'encryptTaskId' => \is_string($encryptTaskId) ? $encryptTaskId : null,
                 'folderRetainId' => (int) ($meta['folder_id'] ?? 0),
                 'correlationKey' => $uploadId,
+                'batchId' => self::normalizedBatchId($meta['batch_id'] ?? null),
             ],
         ];
+    }
+
+    /**
+     * @brief Keep a batch id only when it is 32 hex characters.
+     * @param mixed $batchId Raw snapshot value.
+     * @return string|null
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    private static function normalizedBatchId(mixed $batchId): ?string
+    {
+        if (!\is_string($batchId) || !preg_match('/^[a-f0-9]{32}$/', $batchId)) {
+            return null;
+        }
+
+        return $batchId;
     }
 
     /**
@@ -623,6 +641,9 @@ final class ChunkUploadOpsService
             if (!isset($context['created_at'])) {
                 $context['created_at'] = (int) ($sessionMeta['created_at'] ?? time());
             }
+            if (!isset($context['batch_id']) && isset($sessionMeta['batch_id'])) {
+                $context['batch_id'] = $sessionMeta['batch_id'];
+            }
         }
 
         if ($terminalStatus === self::STATUS_FAILED && !isset($context['error_key'])) {
@@ -700,11 +721,24 @@ final class ChunkUploadOpsService
             'created_at' => $createdAt,
             'updated_at' => $now,
             'finished_at' => $finishedAt,
+            'batch_id' => self::normalizedBatchId($context['batch_id'] ?? null),
         ];
         $encoded = json_encode($snapshot, JSON_THROW_ON_ERROR);
 
         if (!$this->writeSnapshotAtomic($path, $encoded)) {
             throw new \RuntimeException(RuntimePermissionFailure::EXCEPTION);
+        }
+
+        $batchId = self::normalizedBatchId($context['batch_id'] ?? null);
+        if ($batchId !== null) {
+            $this->uploadBatchService?->noteChunkTerminal(
+                $ownerUserId,
+                $uploadId,
+                $batchId,
+                $status,
+                $received,
+                $status === self::STATUS_DONE ? null : ($errorKey !== '' ? $errorKey : null),
+            );
         }
 
         $this->uploadLogger->info('upload.ops.snapshot.written', [

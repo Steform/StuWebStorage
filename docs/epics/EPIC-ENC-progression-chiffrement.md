@@ -10,7 +10,7 @@
 | Règle associée | `.cursor/rules/crypto-progress-eta.mdc` |
 | Lié à | `EPIC-OPS` (UI centre), `EPIC-ETA` (`transfer-eta.js`) |
 | Référence 4b | `operation-center-audit/E5-livrable-E5.5-integration-file-encrypt.md` |
-| UI centre | **EPIC-OPS** (`US-17`, `US-14`, `US-16`) — source d’autorité affichage |
+| UI centre | **EPIC-OPS** (`US-17`, `US-14`, `US-16`) — source d’autorité affichage des moteurs. Surface « un geste = une ligne » : [EPIC-UP-BATCH](./EPIC-UP-BATCH-envoi-groupe.md) (**proposé**), contrat [`docs/upload/`](../upload/README.md). |
 
 ---
 

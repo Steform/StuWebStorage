@@ -76,6 +76,10 @@ Bouton bas de menu ; visible si `purgeEligibleCount() >= 1`.
 
 Retry safe ; même auth que `GET /files/operations`.
 
+### P7 — Lot d’envoi (non livré)
+
+Quand [EPIC-UP-BATCH](./EPIC-UP-BATCH-envoi-groupe.md) sera implémenté, un lot `upload_batch` encore `running` ciblé par `POST /files/operations/purge` devra suivre la séquence d’annulation de lot ([`docs/upload/02-modele-cible.md` §4](../upload/02-modele-cible.md), US-06 / US-10). Retirer seulement la ligne parent laisserait des sessions et des jobs enfants actifs. Ce comportement n’existe pas dans le code actuel.
+
 ---
 
 ## 3. Périmètre

@@ -60,6 +60,7 @@ final class UploadEncryptJobService
         private readonly UploadDiagnosticLogger $uploadDiagnosticLogger,
         private readonly DatabaseConnectionGuardian $databaseConnectionGuardian,
         private readonly string $projectDir,
+        private readonly ?UploadBatchService $uploadBatchService = null,
     ) {
     }
 
@@ -84,6 +85,10 @@ final class UploadEncryptJobService
         if ($session === null) {
             $this->throwLogged('upload.encrypt.session', 'chunk_upload.session_not_found', $jobCtx);
         }
+        $sessionBatchId = $session['batch_id'] ?? null;
+        if (\is_string($sessionBatchId) && preg_match('/^[a-f0-9]{32}$/', $sessionBatchId)) {
+            $this->uploadBatchService?->assertEncryptAllowed($ownerUserId, $sessionBatchId);
+        }
 
         $expectedTotal = (int) ($session['expected_bytes'] ?? 0);
         $received = (int) ($session['received_bytes'] ?? 0);
@@ -96,8 +101,23 @@ final class UploadEncryptJobService
             $this->throwLogged('upload.encrypt.too_large', 'chunk_upload.too_large', $jobCtx);
         }
 
+        $resolved = $this->resolveDisplayAndFolder($ownerUserId, $session);
+        $replaceId = (int) ($resolved['replace_shared_file_id'] ?? 0);
+        $replacedBytes = 0;
+        if ($replaceId > 0) {
+            $existing = $this->entityManager->find(SharedFile::class, $replaceId);
+            if ($existing instanceof SharedFile && $existing->getOwnerUserId() === $ownerUserId) {
+                $replacedBytes = $existing->getByteSize();
+            } else {
+                $replaceId = 0;
+            }
+        }
+        $quotaBytes = max(0, $expectedTotal - $replacedBytes);
+
         try {
-            $this->userStorageQuotaService->assertOwnerCanStoreBytes($ownerUserId, $expectedTotal);
+            if ($quotaBytes > 0) {
+                $this->userStorageQuotaService->assertOwnerCanStoreBytes($ownerUserId, $quotaBytes);
+            }
         } catch (\RuntimeException $e) {
             if ($e->getMessage() === UserStorageQuotaService::EXCEPTION_QUOTA_EXCEEDED) {
                 $this->throwLogged('upload.encrypt.quota', 'chunk_upload.quota_exceeded', $jobCtx, $e);
@@ -117,7 +137,6 @@ final class UploadEncryptJobService
             throw $e;
         }
 
-        $resolved = $this->resolveDisplayAndFolder($ownerUserId, $session);
         $partPath = $this->chunkedUploadService->resolvePartPath($ownerUserId, $uploadId);
         if (!is_readable($partPath)) {
             $this->throwLogged('upload.encrypt.part', 'chunk_upload.part_missing', $jobCtx + ['path' => $partPath]);
@@ -146,6 +165,7 @@ final class UploadEncryptJobService
             'plain_done' => 0,
             'encrypt_state' => null,
             'shared_file_id' => null,
+            'replace_shared_file_id' => $replaceId > 0 ? $replaceId : null,
             'error_key' => null,
             'modal_key' => 'files_upload',
             'notified' => false,
@@ -153,6 +173,10 @@ final class UploadEncryptJobService
             'updated_at' => time(),
             'finished_at' => null,
         ];
+        if (\is_string($sessionBatchId) && preg_match('/^[a-f0-9]{32}$/', $sessionBatchId)) {
+            $this->uploadBatchService?->assertEncryptAllowed($ownerUserId, $sessionBatchId);
+            $meta['batch_id'] = $sessionBatchId;
+        }
         $this->saveMeta($ownerUserId, $taskId, $meta);
 
         $this->uploadDiagnosticLogger->info('upload.encrypt.created', [
@@ -265,11 +289,19 @@ final class UploadEncryptJobService
                     ? $this->folderTreeService->resolveCurrentFolder($ownerUserId, $folderId)
                     : null;
 
+                $replaceId = (int) ($meta['replace_shared_file_id'] ?? 0);
+                $replacedBytes = 0;
+                if ($replaceId > 0) {
+                    $replaced = $this->entityManager->find(SharedFile::class, $replaceId);
+                    if ($replaced instanceof SharedFile && $replaced->getOwnerUserId() === $ownerUserId) {
+                        $replacedBytes = $replaced->getByteSize();
+                    }
+                }
+                $additionalBytes = max(0, (int) $fingerprints['plain_total'] - $replacedBytes);
                 try {
-                    $this->userStorageQuotaService->assertOwnerCanStoreBytes(
-                        $ownerUserId,
-                        (int) $fingerprints['plain_total']
-                    );
+                    if ($additionalBytes > 0) {
+                        $this->userStorageQuotaService->assertOwnerCanStoreBytes($ownerUserId, $additionalBytes);
+                    }
                 } catch (\RuntimeException $e) {
                     $this->cleanupCipherArtifacts($cipherPath);
                     if ($e->getMessage() === UserStorageQuotaService::EXCEPTION_QUOTA_EXCEEDED) {
@@ -282,22 +314,13 @@ final class UploadEncryptJobService
                     throw $e;
                 }
 
-                $sharedFile = new SharedFile(
+                $sharedFile = $this->placeEncryptedSharedFile(
                     $ownerUserId,
+                    $meta,
                     $cipherPath,
-                    'private',
-                    bin2hex(random_bytes(16)),
-                    (string) ($meta['label'] ?? 'file'),
-                    (int) $fingerprints['plain_total'],
-                    null,
-                    null
+                    $fingerprints,
+                    $folder instanceof Folder ? $folder : null,
                 );
-                $sharedFile->applyContentFingerprints($fingerprints);
-                if ($folder instanceof Folder) {
-                    $sharedFile->setFolder($folder);
-                }
-                $this->entityManager->persist($sharedFile);
-                $this->entityManager->flush();
 
                 $this->discardPlain($ownerUserId, $meta);
 
@@ -312,7 +335,7 @@ final class UploadEncryptJobService
                 $this->uploadDiagnosticLogger->info('upload.encrypt.done', [
                     'owner_user_id' => $ownerUserId,
                     'task_id' => $taskId,
-                    'upload_id' => $uploadId,
+                    'upload_id' => (string) ($meta['upload_id'] ?? ''),
                     'plain_total' => (int) $fingerprints['plain_total'],
                     'shared_file_id' => $sharedFile->getId(),
                     'path' => $cipherPath,
@@ -327,6 +350,55 @@ final class UploadEncryptJobService
                 throw $e;
             }
             throw $e;
+        }
+    }
+
+    /**
+     * @brief Cancel an encrypt job only while it is running. A failed retry plaintext is left in place.
+     * @param int $ownerUserId Owner id.
+     * @param string $taskId Task id.
+     * @return array<string, mixed>|null Public task, or null when the id is unknown.
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function cancelIfRunning(int $ownerUserId, string $taskId): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{32}$/', $taskId)) {
+            return null;
+        }
+        $meta = $this->loadMeta($ownerUserId, $taskId);
+        if ($meta === null) {
+            return null;
+        }
+        if ((string) ($meta['status'] ?? '') !== self::STATUS_RUNNING) {
+            return $this->toPublicArray($meta);
+        }
+
+        return $this->cancel($ownerUserId, $taskId);
+    }
+
+    /**
+     * @brief Cancel every running encrypt job linked to one batch. Failed jobs are not opened.
+     * @param int $ownerUserId Owner id.
+     * @param string $batchId Batch id (32 hex).
+     * @return void
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function cancelRunningForBatch(int $ownerUserId, string $batchId): void
+    {
+        if (!preg_match('/^[a-f0-9]{32}$/', $batchId)) {
+            return;
+        }
+        foreach ($this->listForOwner($ownerUserId) as $task) {
+            $payload = \is_array($task['payload'] ?? null) ? $task['payload'] : [];
+            if ((string) ($payload['batchId'] ?? '') !== $batchId) {
+                continue;
+            }
+            if ((string) ($task['status'] ?? '') !== self::STATUS_RUNNING) {
+                continue;
+            }
+            $this->cancelIfRunning($ownerUserId, (string) ($task['taskId'] ?? ''));
         }
     }
 
@@ -649,6 +721,8 @@ final class UploadEncryptJobService
             : null;
 
         $diskType = isset($meta['type']) ? (string) $meta['type'] : null;
+        $batchRaw = $meta['batch_id'] ?? null;
+        $batchId = \is_string($batchRaw) && preg_match('/^[a-f0-9]{32}$/', $batchRaw) ? $batchRaw : null;
 
         return [
             'taskId' => (string) ($meta['task_id'] ?? ''),
@@ -668,13 +742,14 @@ final class UploadEncryptJobService
             'finishedAt' => $meta['finished_at'] ?? null,
             'retrySupported' => $this->isRetrySupported($meta),
             'retainUntil' => (int) ($meta['retain_until'] ?? 0) > 0 ? (int) $meta['retain_until'] : null,
+            'batchId' => $batchId,
         ];
     }
 
     /**
      * @param int $ownerUserId Owner.
      * @param array<string, mixed> $session Chunk session meta.
-     * @return array{display_name: string, folder_id: int}
+     * @return array{display_name: string, folder_id: int, replace_shared_file_id: int}
      * @date 2026-11-09
      * @author Stephane H.
      */
@@ -707,14 +782,68 @@ final class UploadEncryptJobService
             $targetFolder = $folderResult;
         }
 
-        if ($this->folderPathMaterializerService->hasFileNameConflict($ownerUserId, $targetFolder, $displayName)) {
+        if ($this->folderPathMaterializerService->hasFolderNameConflict($ownerUserId, $targetFolder, $displayName)) {
             throw new \RuntimeException('chunk_upload.name_conflict');
         }
+        $existing = $this->folderPathMaterializerService->findConflictingOwnedFile($ownerUserId, $targetFolder, $displayName);
 
         return [
             'display_name' => $displayName,
             'folder_id' => $targetFolder instanceof Folder ? (int) $targetFolder->getId() : 0,
+            'replace_shared_file_id' => $existing instanceof SharedFile ? (int) $existing->getId() : 0,
         ];
+    }
+
+    /**
+     * @brief Store the new cipher. An existing file of the same name is replaced in place; its previous cipher is removed only after the row points at the new one.
+     * @param int $ownerUserId Storage owner.
+     * @param array<string, mixed> $meta Encrypt job meta.
+     * @param string $cipherPath Absolute path of the new cipher.
+     * @param array{plain_total: int, content_crc32: int, content_sha256: string} $fingerprints Content fingerprints.
+     * @param Folder|null $folder Target folder.
+     * @return SharedFile
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    private function placeEncryptedSharedFile(int $ownerUserId, array $meta, string $cipherPath, array $fingerprints, ?Folder $folder): SharedFile
+    {
+        $replaceId = (int) ($meta['replace_shared_file_id'] ?? 0);
+        $existing = $replaceId > 0 ? $this->entityManager->find(SharedFile::class, $replaceId) : null;
+        $label = (string) ($meta['label'] ?? 'file');
+        if ($existing instanceof SharedFile && $existing->getOwnerUserId() === $ownerUserId) {
+            $previousCipher = $existing->getStoragePath();
+            $existing->setOriginalFileName($label);
+            $existing->setStoragePath($cipherPath);
+            $existing->setByteSize((int) $fingerprints['plain_total']);
+            $existing->applyContentFingerprints($fingerprints);
+            $existing->setFolder($folder);
+            $existing->touchUpdatedAt();
+            $this->entityManager->flush();
+            if ($previousCipher !== '' && $previousCipher !== $cipherPath && is_file($previousCipher)) {
+                @unlink($previousCipher);
+            }
+
+            return $existing;
+        }
+
+        $sharedFile = new SharedFile(
+            $ownerUserId,
+            $cipherPath,
+            'private',
+            bin2hex(random_bytes(16)),
+            $label,
+            (int) $fingerprints['plain_total'],
+            null,
+            null
+        );
+        $sharedFile->applyContentFingerprints($fingerprints);
+        if ($folder instanceof Folder) {
+            $sharedFile->setFolder($folder);
+        }
+        $this->entityManager->persist($sharedFile);
+        $this->entityManager->flush();
+
+        return $sharedFile;
     }
 
     /**
@@ -1041,6 +1170,7 @@ final class UploadEncryptJobService
                 'path' => $this->metaPath($ownerUserId, $taskId),
             ]);
         }
+        $this->uploadBatchService?->syncFromEncryptMeta($ownerUserId, $meta);
     }
 
     /**

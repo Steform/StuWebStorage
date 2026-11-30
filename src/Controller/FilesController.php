@@ -29,6 +29,8 @@ use App\Service\Infrastructure\DatabaseConnectionGuardian;
 use App\Service\Infrastructure\RuntimePermissionFailure;
 use App\Service\File\OperationsListService;
 use App\Service\File\OperationsPurgeService;
+use App\Service\File\UploadBatchCancelService;
+use App\Service\File\UploadBatchService;
 use App\Service\File\UploadEncryptJobService;
 use App\Service\File\UploadFinalizeOrchestrationService;
 use App\Service\File\FilesQueryScopeResolver;
@@ -171,6 +173,8 @@ class FilesController extends AbstractController
         private readonly BinaryByteFormatter $binaryByteFormatter,
         private readonly ChunkedUploadService $chunkedUploadService,
         private readonly UploadEncryptJobService $uploadEncryptJobService,
+        private readonly UploadBatchService $uploadBatchService,
+        private readonly UploadBatchCancelService $uploadBatchCancelService,
         private readonly UploadFinalizeOrchestrationService $uploadFinalizeOrchestrationService,
         private readonly OperationsListService $operationsListService,
         private readonly OperationsPurgeService $operationsPurgeService,
@@ -1496,6 +1500,26 @@ class FilesController extends AbstractController
         $fallback = \in_array($fallbackRaw, ['1', 'true', 'yes', 'on'], true);
         $previousUploadId = trim((string) $request->request->get('previous_upload_id', ''));
         $previousUploadId = $previousUploadId !== '' ? $previousUploadId : null;
+        $batchId = strtolower(trim((string) $request->request->get('batch_id', '')));
+        $batchId = $batchId !== '' ? $batchId : null;
+        $clientKey = trim((string) $request->request->get('client_key', ''));
+        $clientKey = $clientKey !== '' ? $clientKey : null;
+        if ($batchId !== null) {
+            try {
+                $this->uploadBatchService->assertAcceptingSessions($ownerId, $batchId);
+            } catch (\RuntimeException $e) {
+                return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
+            }
+        }
+        if ($expectedBytes === 0 && $batchId !== null && $clientKey !== null) {
+            try {
+                $this->uploadBatchService->noteEmptyItem($ownerId, $batchId, $clientKey);
+            } catch (\RuntimeException $e) {
+                return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
+            }
+
+            return new JsonResponse(['status' => 'ok', 'empty' => true]);
+        }
 
         $maxUploadBytes = $this->resolveAppMaxUploadBytes();
         if ($expectedBytes < 0 || $expectedBytes > $maxUploadBytes) {
@@ -1515,7 +1539,9 @@ class FilesController extends AbstractController
                 $folderRetain,
                 $relativePath,
                 $fallback,
-                $previousUploadId
+                $previousUploadId,
+                $batchId,
+                $clientKey
             );
         } catch (\RuntimeException $e) {
             $this->logUploadHttpFailure('upload.session.failed', $e, $request, $ownerId, [
@@ -1527,6 +1553,95 @@ class FilesController extends AbstractController
         }
 
         return new JsonResponse(['status' => 'ok'] + $payload);
+    }
+
+    /**
+     * @brief Create one upload_batch before any chunk session for a send or a drop.
+     * @param Request $request HTTP request (items_json, listing retain fields).
+     * @param TranslatorInterface $translator Translator for the stored label and JSON errors.
+     * @return JsonResponse|Response
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    #[Route('/files/upload/batch', name: 'files_upload_batch', methods: ['POST'])]
+    #[IsGranted('ROLE_SHARE_SEND')]
+    public function uploadBatch(Request $request, TranslatorInterface $translator): JsonResponse|Response
+    {
+        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_UPLOAD, (string) $request->request->get('_csrf_token', '')))) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, 'files.flash.csrf_invalid', 403);
+        }
+
+        /** @var User $user */
+        $user = $this->getUser();
+        $resolved = $this->resolveUploadOrFolderTargetOwnerId($request, $user);
+        if (isset($resolved['error'])) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, $resolved['error'], 400);
+        }
+        $ownerId = $resolved['ownerId'];
+        try {
+            $rawItems = json_decode((string) $request->request->get('items_json', ''), true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, 'files.flash.upload_invalid', 400);
+        }
+        if (!\is_array($rawItems)) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, 'files.flash.upload_invalid', 400);
+        }
+        /** @var list<array<string, mixed>> $rawItems */
+        $fileCount = \count($rawItems);
+        $totalBytes = 0;
+        foreach ($rawItems as $raw) {
+            if (\is_array($raw)) {
+                $totalBytes += max(0, (int) ($raw['expectedBytes'] ?? 0));
+            }
+        }
+        $label = $fileCount === 1
+            ? $translator->trans('files.ops.batch_label_one', ['%size%' => $this->binaryByteFormatter->format($totalBytes)], 'messages')
+            : $translator->trans('files.ops.batch_label', [
+                '%count%' => (string) $fileCount,
+                '%size%' => $this->binaryByteFormatter->format($totalBytes),
+            ], 'messages');
+        try {
+            $task = $this->uploadBatchService->create($ownerId, $rawItems, $label, $this->resolveAppMaxUploadBytes());
+        } catch (\RuntimeException $e) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
+        }
+
+        return new JsonResponse(['status' => 'ok', 'task' => $task]);
+    }
+
+    /**
+     * @brief Mark an upload_batch terminal once the client queue has stopped.
+     * @param Request $request HTTP request (status).
+     * @param string $batchId Batch id (32 hex).
+     * @param TranslatorInterface $translator Translator for JSON errors.
+     * @return JsonResponse|Response
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    #[Route('/files/upload/batch/{batchId}/finish', name: 'files_upload_batch_finish', methods: ['POST'], requirements: ['batchId' => '[a-f0-9]{32}'])]
+    #[IsGranted('ROLE_SHARE_SEND')]
+    public function uploadBatchFinish(Request $request, string $batchId, TranslatorInterface $translator): JsonResponse|Response
+    {
+        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_UPLOAD, (string) $request->request->get('_csrf_token', '')))) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, 'files.flash.csrf_invalid', 403);
+        }
+
+        /** @var User $user */
+        $user = $this->getUser();
+        $resolved = $this->resolveUploadOrFolderTargetOwnerId($request, $user);
+        if (isset($resolved['error'])) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, $resolved['error'], 400);
+        }
+        $status = trim((string) $request->request->get('status', ''));
+        try {
+            $task = $status === UploadBatchService::STATUS_CANCELLED
+                ? $this->uploadBatchCancelService->cancel($resolved['ownerId'], $batchId)
+                : $this->uploadBatchService->finish($resolved['ownerId'], $batchId, $status);
+        } catch (\RuntimeException $e) {
+            return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
+        }
+
+        return new JsonResponse(['status' => 'ok', 'task' => $task]);
     }
 
     /**
@@ -1716,7 +1831,6 @@ class FilesController extends AbstractController
 
             return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
         }
-
 
         return new JsonResponse(['status' => 'ok', 'task' => $task]);
     }
@@ -1926,6 +2040,67 @@ class FilesController extends AbstractController
     }
 
     /**
+     * @brief Return one page of a batch manifest. The operations list stays a summary.
+     * @param Request $request HTTP request (offset, limit).
+     * @param string $batchId Batch id (32 hex).
+     * @return JsonResponse
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    #[Route('/files/operations/batch/{batchId}', name: 'files_operations_batch', methods: ['GET'], requirements: ['batchId' => '[a-f0-9]{32}'])]
+    #[IsGranted('ROLE_SHARE')]
+    public function operationsBatch(Request $request, string $batchId): JsonResponse
+    {
+        /** @var User $user */
+        $user = $this->getUser();
+        $actorId = (int) $user->getId();
+        $resolved = $this->resolveUploadOrFolderTargetOwnerId($request, $user);
+        $ownerId = isset($resolved['error']) ? $actorId : (int) $resolved['ownerId'];
+        $offset = max(0, $request->query->getInt('offset', 0));
+        $limit = $request->query->getInt('limit', 50);
+        $detail = $this->uploadBatchService->detail($ownerId, $batchId, $offset, $limit);
+        if ($detail === null) {
+            return new JsonResponse(['status' => 'error', 'message_key' => 'files.flash.upload_invalid'], 404);
+        }
+
+        return new JsonResponse(['status' => 'ok'] + $detail);
+    }
+
+    /**
+     * @brief Cancel a whole upload batch. Idempotent, owner-scoped, and the same action as the modal button.
+     * @param Request $request HTTP request (CSRF, optional godview owner).
+     * @param string $batchId Batch id (32 hex).
+     * @param TranslatorInterface $translator Translator for JSON errors.
+     * @return JsonResponse
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    #[Route('/files/operations/batch/{batchId}/cancel', name: 'files_operations_batch_cancel', methods: ['POST'], requirements: ['batchId' => '[a-f0-9]{32}'])]
+    #[IsGranted('ROLE_SHARE_SEND')]
+    public function operationsBatchCancel(Request $request, string $batchId, TranslatorInterface $translator): JsonResponse
+    {
+        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_UPLOAD, (string) $request->request->get('_csrf_token', '')))) {
+            return new JsonResponse(['status' => 'error', 'message_key' => 'files.flash.csrf_invalid'], 403);
+        }
+        /** @var User $user */
+        $user = $this->getUser();
+        $resolved = $this->resolveUploadOrFolderTargetOwnerId($request, $user);
+        if (isset($resolved['error'])) {
+            return new JsonResponse(['status' => 'error', 'message_key' => $resolved['error']], 400);
+        }
+        try {
+            $task = $this->uploadBatchCancelService->cancel((int) $resolved['ownerId'], $batchId);
+        } catch (\RuntimeException $e) {
+            return new JsonResponse([
+                'status' => 'error',
+                'message_key' => $this->mapChunkExceptionToFlashKey($e),
+            ], 400);
+        }
+
+        return new JsonResponse(['status' => 'ok', 'task' => $task]);
+    }
+
+    /**
      * @brief Acknowledge terminal task toasts.
      * @param Request $request HTTP request (task_ids[]).
      * @param TranslatorInterface $translator Translator.
@@ -1951,7 +2126,10 @@ class FilesController extends AbstractController
         if (!\is_array($ids)) {
             $ids = [];
         }
-        $this->uploadEncryptJobService->acknowledge((int) $resolved['ownerId'], array_map('strval', $ids));
+        $ownerId = (int) $resolved['ownerId'];
+        $taskIds = array_map('strval', $ids);
+        $this->uploadEncryptJobService->acknowledge($ownerId, $taskIds);
+        $this->uploadBatchService->acknowledge($ownerId, $taskIds);
 
         return new JsonResponse(['status' => 'ok']);
     }
@@ -2235,6 +2413,9 @@ class FilesController extends AbstractController
     private function mapChunkExceptionToFlashKey(\RuntimeException $exception): string
     {
         return match ($exception->getMessage()) {
+            'upload_batch.not_found', 'upload_batch.not_running', 'upload_batch.empty', 'upload_batch.item_invalid', 'upload_batch.too_many', 'upload_batch.status_invalid', 'upload_batch.encrypt_refused' => 'files.flash.upload_invalid',
+            'upload_batch.disk_wait' => 'files.flash.upload_disk_wait',
+            'upload_batch.too_large' => 'files.flash.upload_too_large',
             'chunk_upload.session_not_found' => 'files.flash.upload_invalid',
             'chunk_upload.chunk_invalid' => 'files.flash.upload_invalid',
             'chunk_upload.chunk_read_failed' => 'files.flash.upload_invalid',
@@ -4011,6 +4192,7 @@ class FilesController extends AbstractController
             return $this->extractJsonOrRedirect($request, $this->translator, 'files.flash.csrf_invalid', 403);
         }
 
+        try {
         $sharedFile = $this->sharedFileRepository->find($id);
         if (!$sharedFile instanceof SharedFile) {
             return $this->extractJsonOrRedirect($request, $this->translator, 'files.flash.not_found', 404);
@@ -4040,6 +4222,26 @@ class FilesController extends AbstractController
             'file_name' => $sharedFile->getOriginalFileName(),
             'expires_in' => $this->downloadGrantService->getHardCapSeconds(),
         ]);
+        } catch (\Throwable $downloadTokenError) {
+            // #region agent log
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
+                'sessionId' => '4c097e',
+                'runId' => 'pre-fix',
+                'hypothesisId' => 'E',
+                'location' => 'FilesController.php:issueDownloadToken',
+                'message' => 'download token failed',
+                'data' => [
+                    'id' => $id,
+                    'class' => $downloadTokenError::class,
+                    'error' => substr($downloadTokenError->getMessage(), 0, 400),
+                    'file' => basename($downloadTokenError->getFile()),
+                    'line' => $downloadTokenError->getLine(),
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            // #endregion
+            throw $downloadTokenError;
+        }
     }
 
     /**

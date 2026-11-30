@@ -9,6 +9,7 @@
 | Projet | StuWebStorage (Symfony 8.1 / PHP 8.4 / JS vanilla) |
 | Dépend de | `EPIC-ENC` (job `file_encrypt`), `EPIC-OPS` (centre, Historique), `OpsRetention::TERMINAL_SECONDS` |
 | Ne remplace pas | Annulation utilisateur, purge globale, succès (`done` supprime le clair) |
+| Lot d’envoi | **Proposé** — [EPIC-UP-BATCH](./EPIC-UP-BATCH-envoi-groupe.md) US-06 : Annuler un lot ne supprime pas le clair retenu. US-07 : pas de Réessayer dans la modale de relecture. Détail : [`docs/upload/02-modele-cible.md` §4 et §6.3](../upload/02-modele-cible.md). |
 | Règles à aligner à l’implémentation | `.cursor/rules/operations-center.mdc`, `.cursor/rules/crypto-progress-eta.mdc` |
 | Index | [`docs/epics/README.md`](./README.md) |
 

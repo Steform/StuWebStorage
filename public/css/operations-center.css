@@ -35,6 +35,12 @@
 
 .ops-center-panel {
     background-color: var(--bs-body-bg);
+    --ops-center-inset-x: 0.875rem;
+    --ops-center-inset-y: 0.625rem;
+}
+
+.ops-center-panel .dropdown-item-text {
+    padding-inline: 0;
 }
 
 .ops-center-menu {
@@ -48,7 +54,16 @@
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
+    padding-block: 0.5rem;
     white-space: normal;
+}
+
+.ops-center-list .ops-center-row + .ops-center-row {
+    border-top: 1px solid var(--bs-border-color-translucent);
+}
+
+.ops-center-list > .dropdown-item-text:not(.ops-center-row) {
+    padding-block: 0.4rem;
 }
 
 .ops-center-row__top {
@@ -91,9 +106,15 @@
 }
 
 .ops-center-section-title {
-    padding: 0.35rem 0.75rem 0.15rem;
+    padding: 0.35rem 0 0.15rem;
+    margin-top: 0.35rem;
     color: var(--bs-secondary-color);
     letter-spacing: 0.04em;
+}
+
+.ops-center-panel > .ops-center-section-title:first-child {
+    margin-top: 0;
+    padding-top: 0.15rem;
 }
 
 .ops-center-row--history {
@@ -106,7 +127,8 @@
 
 .ops-center-purge {
     border-top: 1px solid var(--bs-border-color);
-    padding: 0.5rem 0.75rem 0.35rem;
+    padding: 0.625rem 0 0.15rem;
+    margin-top: 0.25rem;
 }
 
 .ops-center-purge [data-ops-purge-all] {
@@ -151,7 +173,7 @@
         border: 1px solid var(--bs-border-color);
         border-radius: var(--bs-border-radius);
         box-shadow: var(--bs-box-shadow);
-        padding: 0.5rem 0;
+        padding: var(--ops-center-inset-y) var(--ops-center-inset-x);
     }
 
     .ops-center-panel.collapsing {
@@ -220,7 +242,7 @@
         max-width: 100%;
         max-height: min(70vh, 24rem);
         margin: 0;
-        padding: 0.5rem 0;
+        padding: var(--ops-center-inset-y) var(--ops-center-inset-x);
         border: 0;
         border-top: 1px solid var(--bs-border-color);
         border-radius: 0;
