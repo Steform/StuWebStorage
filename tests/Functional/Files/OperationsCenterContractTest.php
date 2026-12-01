@@ -142,7 +142,9 @@ final class OperationsCenterContractTest extends TestCase
         self::assertStringContainsString('pruneLocalTasksAbsentFromServer', $center);
         self::assertStringContainsString('isKnownOpsStatus', $center);
         self::assertStringContainsString('ops-center-row--history', $center);
-        self::assertStringContainsString('show.bs.collapse', $center);
+            self::assertStringContainsString('show.bs.collapse', $center);
+            self::assertStringContainsString('startOpsPoll', $center);
+            self::assertStringContainsString('ops-center-row__progress', $center);
         self::assertStringContainsString('isMobileNavLayout', $center);
         self::assertStringContainsString('hideCollapse', $center);
         self::assertStringNotContainsString('show.bs.dropdown', $center);

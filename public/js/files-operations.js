@@ -66,10 +66,11 @@
      * @date 2026-11-09
      * @author Stephane H.
      */
-    function upsert(task) {
+    function upsert(task, options) {
         if (!task || !task.taskId) {
             return null;
         }
+        var opts = options && typeof options === 'object' ? options : {};
         var merged = Object.assign({}, task, { type: normalizeTaskType(task.type) });
         var kind = String(merged.type || '');
         if (kind === 'download_file' || kind === 'download_archive') {
@@ -78,7 +79,16 @@
         var id = String(merged.taskId);
         tasks[id] = Object.assign({}, tasks[id] || {}, merged, { taskId: id });
         if (window.FilesOperationsCenter && typeof window.FilesOperationsCenter.upsert === 'function') {
-            window.FilesOperationsCenter.upsert(tasks[id]);
+            if (opts.skipCenterRender && typeof window.FilesOperationsCenter.mergeTask === 'function') {
+                window.FilesOperationsCenter.mergeTask(tasks[id]);
+            } else if (opts.progressOnly) {
+                window.FilesOperationsCenter.upsert(tasks[id], {
+                    progressOnly: true,
+                    skipToast: !!opts.skipCenterToast
+                });
+            } else {
+                window.FilesOperationsCenter.upsert(tasks[id], { skipToast: !!opts.skipCenterToast });
+            }
         }
 
         return tasks[id];
@@ -142,7 +152,7 @@
      * @author Stephane H.
      */
     function markRunning(el, task) {
-        var stored = upsert(task);
+        var stored = upsert(task, { progressOnly: true });
         if (el && stored) {
             el.setAttribute('data-ops-active-task', stored.taskId);
             setRunningChrome(el, true);
@@ -478,7 +488,7 @@
         });
         Object.keys(tasks).forEach(function (id) {
             var task = tasks[id];
-            if (!task || String(task.status || '') === 'done') {
+            if (!task) {
                 return;
             }
             var el = modalElFor(task);

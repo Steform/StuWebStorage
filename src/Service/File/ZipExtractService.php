@@ -537,6 +537,48 @@ final class ZipExtractService
     }
 
     /**
+     * @brief Remove finished extract jobs from the operations center listing.
+     * @param int $ownerUserId Owner namespace.
+     * @return int Number of meta files removed.
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function purgeTerminalListableForOwner(int $ownerUserId): int
+    {
+        $dir = $this->sessionBaseDir($ownerUserId);
+        if (!is_dir($dir)) {
+            return 0;
+        }
+        $removed = 0;
+        foreach (glob($dir.'/*'.self::META_SUFFIX) ?: [] as $metaFile) {
+            $raw = @file_get_contents($metaFile);
+            if (!is_string($raw)) {
+                continue;
+            }
+            try {
+                /** @var array<string, mixed> $meta */
+                $meta = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                if (@unlink($metaFile)) {
+                    ++$removed;
+                }
+                continue;
+            }
+            $phase = (string) ($meta['phase'] ?? '');
+            if (!\in_array($phase, ['done', 'failed', 'cancelled'], true)) {
+                continue;
+            }
+            $jobId = basename($metaFile, self::META_SUFFIX);
+            $this->cleanupJobFiles($ownerUserId, $jobId);
+            if (@unlink($metaFile)) {
+                ++$removed;
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
      * @brief List extract jobs for one owner as OPS task payloads.
      * @param int $ownerUserId Owner namespace.
      * @return list<array<string, mixed>>

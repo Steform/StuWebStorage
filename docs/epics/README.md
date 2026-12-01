@@ -9,6 +9,7 @@ Référence technique d’audit (mission Centre des opérations, livrables E0–
 | Epic | Fichier | Rôle |
 |------|---------|------|
 | **OPS** | [EPIC-OPS-centre-operations.md](./EPIC-OPS-centre-operations.md) | Centre nav, Famille B, 4b, active/historique, hors download listing, **header mobile collapse** |
+| **OPS-LIVE** | [EPIC-OPS-LIVE-centre-multi-operations.md](./EPIC-OPS-LIVE-centre-multi-operations.md) | Ouvrir le bon lot (`manifestViewEntries`), barres + poll centre ouvert, plafond `APP_UPLOAD_MAX_CONCURRENT_BATCHES` (déf. 5) |
 | **OPS-PURGE** | [EPIC-OPS-purge-all.md](./EPIC-OPS-purge-all.md) | Tout arrêter / supprimer (non-`done`) |
 | **ENC** | [EPIC-ENC-progression-chiffrement.md](./EPIC-ENC-progression-chiffrement.md) | Job `file_encrypt`, ticks, chaîne après finalize |
 | **ENC-RETRY** | [EPIC-ENC-RETRY-reprise-chiffrement.md](./EPIC-ENC-RETRY-reprise-chiffrement.md) | Échec chiffrement : clair gardé 24 h, bouton Réessayer (pas Reprendre), purge lazy sans cron |
@@ -21,6 +22,7 @@ Référence technique d’audit (mission Centre des opérations, livrables E0–
 | **UP-BATCH** | [EPIC-UP-BATCH-envoi-groupe.md](./EPIC-UP-BATCH-envoi-groupe.md) | **Livré.** US-01 à US-10. Un geste Envoyer / drop = une opération `upload_batch`. Contrat : [`docs/upload/`](../upload/README.md) |
 | **DB-LONGOPS** | [EPIC-DB-LONGOPS-mysql-gone-away.md](./EPIC-DB-LONGOPS-mysql-gone-away.md) | Connexion MySQL longues opérations |
 | **PERM** | [EPIC-PERM-droits-runtime.md](./EPIC-PERM-droits-runtime.md) | Droits `var/` runtime |
+| **TXT-CREATE** | [EPIC-TXT-CREATE-nouveau-fichier-texte.md](./EPIC-TXT-CREATE-nouveau-fichier-texte.md) | **Proposé.** Menu Action → modale nom → fichier `.txt` vide chiffré (Famille A) |
 
 ## Mission Centre des opérations — clôture documentaire
 

@@ -1,1 +1,0 @@
-{"upload_id":"a473ded609bf75eb4256ff3b2fe02d4a","owner_user_id":1,"type":"chunk_upload","status":"cancelled","label":"quota-exact-100gib.bin","expected_bytes":107374182400,"received_bytes":5144313856,"encrypt_task_id":null,"error_key":"chunk_upload.cancelled","folder_id":0,"created_at":1795958813,"updated_at":1795958872,"finished_at":1795958872}

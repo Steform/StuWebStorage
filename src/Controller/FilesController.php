@@ -195,6 +195,7 @@ class FilesController extends AbstractController
         private readonly DownloadArchiveService $downloadArchiveService,
         private readonly string $projectDir,
         private readonly TranslatorInterface $translator,
+        private readonly int $uploadMaxConcurrentBatches,
     ) {
     }
 
@@ -1154,6 +1155,7 @@ class FilesController extends AbstractController
             'csrfDownloadToken' => self::CSRF_DOWNLOAD_TOKEN,
             'csrfContentEdit' => self::CSRF_CONTENT_EDIT,
             'maxUploadBytes' => $this->resolveAppMaxUploadBytes(),
+            'uploadMaxConcurrentBatches' => $this->resolveUploadMaxConcurrentBatches(),
         ];
     }
 
@@ -1601,8 +1603,24 @@ class FilesController extends AbstractController
                 '%size%' => $this->binaryByteFormatter->format($totalBytes),
             ], 'messages');
         try {
+            $this->uploadBatchService->assertConcurrentSlotAvailable($ownerId, $this->resolveUploadMaxConcurrentBatches());
             $task = $this->uploadBatchService->create($ownerId, $rawItems, $label, $this->resolveAppMaxUploadBytes());
         } catch (\RuntimeException $e) {
+            if ($e->getMessage() === UploadBatchService::EXCEPTION_CONCURRENT_LIMIT) {
+                $msgKey = 'files.flash.upload_batch_concurrent_limit';
+                $params = ['%max%' => (string) $this->resolveUploadMaxConcurrentBatches()];
+                if ($this->expectsJson($request)) {
+                    return new JsonResponse([
+                        'status' => 'error',
+                        'message_key' => $msgKey,
+                        'message' => $translator->trans($msgKey, $params, 'messages'),
+                        'error_code' => UploadBatchService::EXCEPTION_CONCURRENT_LIMIT,
+                    ], 409);
+                }
+                $this->addFlash('danger', $msgKey);
+
+                return $this->redirectToFilesIndex($request);
+            }
             return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
         }
 
@@ -2416,6 +2434,7 @@ class FilesController extends AbstractController
             'upload_batch.not_found', 'upload_batch.not_running', 'upload_batch.empty', 'upload_batch.item_invalid', 'upload_batch.too_many', 'upload_batch.status_invalid', 'upload_batch.encrypt_refused' => 'files.flash.upload_invalid',
             'upload_batch.disk_wait' => 'files.flash.upload_disk_wait',
             'upload_batch.too_large' => 'files.flash.upload_too_large',
+            'upload_batch.concurrent_limit' => 'files.flash.upload_batch_concurrent_limit',
             'chunk_upload.session_not_found' => 'files.flash.upload_invalid',
             'chunk_upload.chunk_invalid' => 'files.flash.upload_invalid',
             'chunk_upload.chunk_read_failed' => 'files.flash.upload_invalid',
@@ -5876,6 +5895,17 @@ class FilesController extends AbstractController
     private function resolveAppMaxUploadBytes(): int
     {
         return self::MAX_UPLOAD_BYTES;
+    }
+
+    /**
+     * @brief Max simultaneous upload_batch operations per storage owner (OPS active statuses).
+     * @return int
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    private function resolveUploadMaxConcurrentBatches(): int
+    {
+        return max(1, $this->uploadMaxConcurrentBatches);
     }
 
     /**

@@ -435,6 +435,29 @@ final class ChunkUploadOpsService
     }
 
     /**
+     * @brief Drop every terminal chunk_upload snapshot listed in the operations center.
+     * @param int $ownerUserId Owner id.
+     * @return int Number of files removed.
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function purgeAllListableSnapshotsForOwner(int $ownerUserId): int
+    {
+        $dir = $this->snapshotBaseDir($ownerUserId);
+        if (!is_dir($dir)) {
+            return 0;
+        }
+        $removed = 0;
+        foreach (glob($dir.'/*'.self::META_SUFFIX) ?: [] as $metaFile) {
+            if (@unlink($metaFile)) {
+                ++$removed;
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
      * @brief Purge expired snapshots for every owner directory.
      * @return array{removed: int, errors: int, owners: int}
      * @date 2026-11-27

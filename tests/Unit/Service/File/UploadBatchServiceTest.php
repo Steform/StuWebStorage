@@ -549,4 +549,29 @@ final class UploadBatchServiceTest extends TestCase
         $snapshot['status'] = $status;
         file_put_contents($path, json_encode($snapshot, JSON_THROW_ON_ERROR));
     }
+
+    /**
+     * @brief Active batch count and concurrent ceiling gate new lots.
+     * @return void
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function testConcurrentSlotLimitCountsRunningAndCancellingBatches(): void
+    {
+        $service = new UploadBatchService($this->tmpRoot);
+        $item = [
+            'clientKey' => '0',
+            'displayName' => 'a.bin',
+            'relativePath' => '',
+            'expectedBytes' => 12,
+        ];
+        $service->create(9, [$item], 'lot', 1000);
+        self::assertSame(1, $service->countActiveForOwner(9));
+        $service->assertConcurrentSlotAvailable(9, 2);
+        $service->create(9, [$item], 'lot 2', 1000);
+        self::assertSame(2, $service->countActiveForOwner(9));
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage(UploadBatchService::EXCEPTION_CONCURRENT_LIMIT);
+        $service->assertConcurrentSlotAvailable(9, 2);
+    }
 }

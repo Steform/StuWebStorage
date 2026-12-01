@@ -166,6 +166,7 @@ services:
   App\Controller\FilesController:
     arguments:
       $projectDir: '%kernel.project_dir%'
+      $uploadMaxConcurrentBatches: '%app.upload_max_concurrent_batches%'
 
   App\Service\Audit\UploadDiagnosticLogger:
     arguments:

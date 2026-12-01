@@ -3,6 +3,7 @@
 {% if app.user and is_granted('ROLE_SHARE') %}
 <div class="ops-center ops-center-item" id="files-operations-center"
     data-ops-list-url="{{ path('files_operations_list') }}"
+    data-ops-poll-ms="{{ 3000 }}"
     data-ops-ack-url="{{ path('files_operations_ack') }}"
     data-ops-purge-url="{{ path('files_operations_purge') }}"
     data-batch-cancel-url-template="{{ path('files_operations_batch_cancel', {batchId: '00000000000000000000000000000000'}) }}"

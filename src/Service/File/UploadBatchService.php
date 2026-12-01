@@ -32,6 +32,8 @@ final class UploadBatchService
 
     public const EXCEPTION_ENCRYPT_REFUSED = 'upload_batch.encrypt_refused';
 
+    public const EXCEPTION_CONCURRENT_LIMIT = 'upload_batch.concurrent_limit';
+
     /** @brief Same reserve the single-file disk check keeps free. */
     private const PIPELINE_DISK_HEADROOM = 16777216;
 
@@ -81,6 +83,68 @@ final class UploadBatchService
         $this->writeSnapshot($ownerUserId, $batchId, $snapshot);
 
         return $this->toOperationArray($snapshot);
+    }
+
+    /**
+     * @brief Count upload_batch rows still consuming a concurrent slot for one owner.
+     * @param int $ownerUserId Storage owner.
+     * @return int
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function countActiveForOwner(int $ownerUserId): int
+    {
+        $active = 0;
+        foreach ($this->listForOwner($ownerUserId) as $task) {
+            $status = (string) ($task['status'] ?? '');
+            if ($status === self::STATUS_RUNNING || $status === self::STATUS_CANCELLING) {
+                ++$active;
+            }
+        }
+
+        return $active;
+    }
+
+    /**
+     * @brief Refuse a new batch when the owner already has the maximum active upload operations.
+     * @param int $ownerUserId Storage owner.
+     * @param int $maxConcurrent Positive ceiling; values below 1 disable the check.
+     * @return void
+     * @throws \RuntimeException When active count is at or above the ceiling.
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function assertConcurrentSlotAvailable(int $ownerUserId, int $maxConcurrent): void
+    {
+        if ($maxConcurrent < 1) {
+            return;
+        }
+        if ($this->countActiveForOwner($ownerUserId) >= $maxConcurrent) {
+            throw new \RuntimeException(self::EXCEPTION_CONCURRENT_LIMIT);
+        }
+    }
+
+    /**
+     * @brief Remove every upload_batch snapshot so the operations center has no batch rows.
+     * @param int $ownerUserId Storage owner.
+     * @return int Number of snapshot files removed.
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function purgeAllListableForOwner(int $ownerUserId): int
+    {
+        $dir = $this->baseDir($ownerUserId);
+        if (!is_dir($dir)) {
+            return 0;
+        }
+        $removed = 0;
+        foreach (glob($dir.'/*'.self::META_SUFFIX) ?: [] as $metaFile) {
+            if (@unlink($metaFile)) {
+                ++$removed;
+            }
+        }
+
+        return $removed;
     }
 
     /**

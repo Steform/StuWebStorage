@@ -330,6 +330,7 @@ files:
     progress_sending: Sending
     progress_processing: 'Encrypting on the server'
     progress_bar_aria: 'File upload progress'
+    batch_busy_same_tab: 'An upload is still active in this tab (even if reduced). Finish or cancel it before starting another.'
     xhr_network_error: 'The server could not be reached. Check your connection and try again.'
     xhr_server_error: 'Server error (HTTP %status%).'
     xhr_gateway_timeout: 'Timed out (HTTP 504). The server took too long to respond; try again on a more stable connection.'
@@ -452,7 +453,7 @@ files:
     empty_history: 'No recently finished operations'
     section_active: 'In progress'
     section_history: History
-    resume: Resume
+    resume: Open
     retry: Retry
     view: View
     reduce: Reduce
@@ -461,8 +462,8 @@ files:
     purge_all: 'Stop all and delete all'
     purge_all_abort: Cancel
     purge_all_confirm_title: 'Stop all operations?'
-    purge_all_confirm_body: 'In-progress, stuck, or failed operations will be stopped and removed from the center. History rows already marked finished are not removed by this action.'
-    purge_all_done: 'Operations stopped and removed from the center.'
+    purge_all_confirm_body: 'Running work will be cancelled. The center list will be cleared, including history rows (delivered files stay in your space).'
+    purge_all_done: 'Operations center cleared.'
     close_aria: 'Close operation window'
     dismiss_title: 'Operation in progress'
     dismiss_body: 'Closing this window does not stop “%operation%”. Reduce to continue in the background, or cancel?'
@@ -823,6 +824,7 @@ files:
     quota_exceeded: 'Storage quota reached for this user.'
     disk_full: 'Not enough free disk space to upload and encrypt this file.'
     upload_disk_wait: 'Not enough free disk for the next file yet. The upload waits while encryption frees space.'
+    upload_batch_concurrent_limit: 'Too many uploads in progress (maximum %max%). Wait for a batch to finish or cancel one in the operations center.'
     public_not_allowed: 'Your roles do not allow public visibility.'
     storage_failed: 'Could not store the encrypted file.'
     runtime_permission_denied: 'The server cannot write under var/ (encryption, extract, files). This is not a connection problem. As admin: sudo ./fix-runtime-permissions.sh --web-user www-data'

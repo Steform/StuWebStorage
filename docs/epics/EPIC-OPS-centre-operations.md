@@ -8,7 +8,7 @@
 | Date | 2026-11-09 (révision documentaire E6 : 2026-11-27 ; chrome mobile US-19 : 2026-11-27) |
 | Projet | StuWebStorage (Symfony 8.1 / PHP 8.4 / JS vanilla / Bootstrap 5) |
 | Remplace / complète | L’ancien centre « encrypt seulement » est remplacé par le **Centre des opérations** unifié. `EPIC-ENC` décrit le job chiffrement ; OPS décrit l’**UI** et le **contrat liste**. |
-| Lié à | `EPIC-ENC` (`file_encrypt`), `EPIC-ETA` (`transfer-eta.js`), `EPIC-DL100` (téléchargement **natif** listing, **hors** centre OPS), `EPIC-OPS-PURGE`, `EPIC-UP-BATCH` (suite **proposée** : une ligne produit par geste d’envoi ; les moteurs 4b restent) |
+| Lié à | `EPIC-ENC` (`file_encrypt`), `EPIC-ETA` (`transfer-eta.js`), `EPIC-DL100` (téléchargement **natif** listing, **hors** centre OPS), `EPIC-OPS-PURGE`, `EPIC-UP-BATCH` (ligne produit `upload_batch` livré), [`EPIC-OPS-LIVE`](./EPIC-OPS-LIVE-centre-multi-operations.md) (**proposé** : reprise fidèle multi-lots, barres live, plafond envois) |
 | Règle | `.cursor/rules/operations-center.mdc` |
 | Référence technique | `operation-center-audit/` (détail livraison E2–E5.8) |
 | Index | [`docs/epics/README.md`](./README.md) |

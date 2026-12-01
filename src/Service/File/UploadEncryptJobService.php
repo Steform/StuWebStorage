@@ -543,6 +543,50 @@ final class UploadEncryptJobService
     }
 
     /**
+     * @brief Remove terminal encrypt job rows from the operations center (done/failed/cancelled metadata only).
+     * @param int $ownerUserId Owner id.
+     * @return int Number of meta files removed.
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    public function purgeTerminalListableForOwner(int $ownerUserId): int
+    {
+        $dir = $this->jobsBaseDir($ownerUserId);
+        if (!is_dir($dir)) {
+            return 0;
+        }
+        $removed = 0;
+        foreach (glob($dir.'/*'.self::META_SUFFIX) ?: [] as $metaFile) {
+            $raw = @file_get_contents($metaFile);
+            if (!is_string($raw)) {
+                continue;
+            }
+            try {
+                /** @var array<string, mixed> $meta */
+                $meta = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                if (@unlink($metaFile)) {
+                    ++$removed;
+                }
+                continue;
+            }
+            $status = (string) ($meta['status'] ?? '');
+            if (!\in_array($status, [self::STATUS_DONE, self::STATUS_FAILED, self::STATUS_CANCELLED], true)) {
+                continue;
+            }
+            $taskId = (string) ($meta['task_id'] ?? '');
+            if (@unlink($metaFile)) {
+                ++$removed;
+            }
+            if ($taskId !== '') {
+                @unlink($this->cancelPath($ownerUserId, $taskId));
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
      * @brief Mark terminal tasks as notified (toast consumed).
      * @param int $ownerUserId Owner id.
      * @param list<string> $taskIds Task ids.

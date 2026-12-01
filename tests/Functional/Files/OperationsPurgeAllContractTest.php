@@ -47,6 +47,9 @@ final class OperationsPurgeAllContractTest extends TestCase
 
         $purge = $this->readSource('src/Service/File/OperationsPurgeService.php');
         self::assertStringContainsString('purgeNonDoneForOwner', $purge);
+        self::assertStringContainsString('purgeAllListableForOwner', $purge);
+        self::assertStringContainsString('purgeAllListableSnapshotsForOwner', $purge);
+        self::assertStringContainsString('purgeTerminalListableForOwner', $purge);
         self::assertStringContainsString('abortAllSessionsForOwner', $purge);
         self::assertStringContainsString('upload.ops.purge', $purge);
 

@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Operations center (Famille B)
 
-Epic: `docs/epics/EPIC-OPS-centre-operations.md`  
+Epic: `docs/epics/EPIC-OPS-centre-operations.md`, `docs/epics/EPIC-OPS-LIVE-centre-multi-operations.md`  
 Estimator: `public/js/transfer-eta.js` (never invent download ETA)
 
 ## Famille A — dialogue (no Reduce, not in the center)
@@ -25,11 +25,13 @@ A Famille B modal must have: title, Reduce (once `running`), close, cancel (when
 
 - Dismiss ≠ cancel. Esc / ✕ / backdrop while `running` opens `opsDismissModal` (Reduce / Stay / Cancel). Never `window.confirm()`.
 - Header **Reduce** skips the mini-dialog (user already chose).
-- Resume = `FilesOperations.resume(taskId)` → show the **same** modal + `executor.hydrate(task)`. Not an empty show. A **failed** `file_encrypt` with `retrySupported` uses **Réessayer** (`POST .../retry`), not Reprendre and not the file picker. Running encrypt resume shows encryption progress only.
+- Open (UI: **Ouvrir**, `files.ops.resume`) = `FilesOperations.resume(taskId)` → show the **same** modal + `executor.hydrate(task)` for **that** `taskId`. Not an empty show. Another `upload_batch` driving chunks in this tab must not paint the opened row (`manifestViewEntries` vs driving `queueEntries`). A **failed** `file_encrypt` with `retrySupported` uses **Réessayer**, not Ouvrir and not the file picker.
+- Active rows in the center show a **progress bar**; while the panel is open, poll `GET /files/operations` on `data-ops-poll-ms` (default 3000).
+- `APP_UPLOAD_MAX_CONCURRENT_BATCHES` (default 5) caps active `upload_batch` creations per owner (`upload_batch.concurrent_limit`, HTTP 409).
 - One Famille B modal visible at a time (except `opsDismissModal`).
 - Listing downloads: `FilesDownloadLauncher` only (grant + `/dl/*` Range). No download modal, no operations-center row. Never `FilesDownloadManager` / `download_progress_page` from the listing.
 - Cancel semantics are per type (encrypt/extract POST cancel + cleanup; archive prepare fail).
-- Purge all (`POST /files/operations/purge` + centre button): targets every non-`done` task still in the center.
+- Purge all (`POST /files/operations/purge` + centre button): cancels active work, then removes all listable OPS metadata (including history). Shared files already delivered are not deleted.
 - Operations-center dropdown: **Active** (`pending`/`running`) vs **History** (`done`/`failed`/`cancelled`). Badge counts active only. No manual Hide — terminal rows stay in History.
 - **Mobile header (`< lg`):** the operations center is a Bootstrap `collapse` panel under the 3-slot bar (brand | OPS | burger), same chrome as `#storageNavCollapse`. Opening one panel closes the other. Do not use a Popper dropdown on mobile (it overlays / breaks the bar). Desktop ≥ `lg` keeps an anchored overlay under the OPS toggle.
 - **Ack L1:** `postServerAck` → `POST /files/operations/ack` runs after the terminal toast for `upload_batch` and for a lone `file_encrypt`. A child `file_encrypt` whose parent batch is still the product row does not toast and does not ack. Do not extend ack to `chunk_upload`. Ack is notify-only, not `remove` from History. Chunk terminals may set `notified` client-side.

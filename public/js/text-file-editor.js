@@ -383,7 +383,7 @@
             initialContent = content;
             setDirtyState(false);
             if (window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function' && json.message) {
-                window.AppFlashToasts.push('success', String(json.message));
+                window.AppFlashToasts.push(String(json.message), 'success');
             }
             document.dispatchEvent(new CustomEvent('files:text-content-saved', {
                 detail: {

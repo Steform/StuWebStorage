@@ -323,6 +323,7 @@ files:
     progress_sending: 'Wird gesendet'
     progress_processing: 'Verschluesselung auf dem Server'
     progress_bar_aria: 'Fortschritt des Datei-Uploads'
+    batch_busy_same_tab: 'In diesem Tab laeuft noch ein Upload (auch wenn reduziert). Beenden oder abbrechen, bevor Sie einen neuen starten.'
     xhr_network_error: 'Server nicht erreichbar. Verbindung pruefen und erneut versuchen.'
     xhr_server_error: 'Serverfehler (HTTP %status%).'
     xhr_gateway_timeout: 'Zeitueberschreitung (HTTP 504). Der Server hat zu lange gebraucht; bitte mit einer stabileren Verbindung erneut versuchen.'
@@ -399,7 +400,7 @@ files:
     empty_history: 'Keine kuerzlich abgeschlossenen Operationen'
     section_active: 'Laufend'
     section_history: Verlauf
-    resume: Fortsetzen
+    resume: Öffnen
     retry: 'Erneut versuchen'
     view: Anzeigen
     reduce: Minimieren
@@ -408,8 +409,8 @@ files:
     purge_all: 'Alles stoppen und alles loeschen'
     purge_all_abort: Abbrechen
     purge_all_confirm_title: 'Alle Operationen stoppen?'
-    purge_all_confirm_body: 'Laufende, blockierte oder fehlgeschlagene Operationen werden gestoppt und aus der Zentrale entfernt. Bereits im Verlauf abgeschlossene Zeilen werden durch diese Aktion nicht entfernt.'
-    purge_all_done: 'Operationen gestoppt und aus der Zentrale entfernt.'
+    purge_all_confirm_body: 'Laufende Arbeit wird abgebrochen. Die Anzeige in der Zentrale wird geleert, einschliesslich des Verlaufs (bereits gelieferte Dateien bleiben im Speicher).'
+    purge_all_done: 'Operationszentrale geleert.'
     close_aria: 'Operationsfenster schliessen'
     dismiss_title: 'Operation laeuft'
     dismiss_body: 'Das Schliessen dieses Fensters stoppt „%operation%“ nicht. Minimieren, um im Hintergrund fortzufahren, oder abbrechen?'
@@ -758,6 +759,7 @@ files:
     upload_too_large: 'Datei ueberschreitet die maximale Groesse.'
     quota_exceeded: 'Speicherkontingent fuer diesen Benutzer erreicht.'
     upload_disk_wait: 'Nicht genug freier Speicher fuer die naechste Datei. Der Upload wartet, bis die Verschluesselung Platz schafft.'
+    upload_batch_concurrent_limit: 'Zu viele parallele Uploads (maximal %max%). Warten Sie auf ein Paket oder brechen Sie eines im Operationszentrum ab.'
     public_not_allowed: 'Ihre Rollen erlauben keine oeffentliche Sichtbarkeit.'
     storage_failed: 'Verschluesselte Datei konnte nicht gespeichert werden.'
     runtime_permission_denied: 'Der Server darf unter var/ nicht schreiben (Verschluesselung, Entpacken, Dateien). Das ist kein Verbindungsproblem. Als Admin: sudo ./fix-runtime-permissions.sh --web-user www-data'

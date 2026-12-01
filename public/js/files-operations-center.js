@@ -21,6 +21,9 @@
     var tasks = {};
     var lastBadge = 0;
     var pollTimer = 0;
+    var debugRenderCount = 0;
+    var debugLastRenderLog = 0;
+    var renderCoalesceTimer = 0;
     var purgeInFlight = false;
     var LEGACY_ENCRYPT_TYPE = 'upload_encrypt';
     var CANONICAL_ENCRYPT_TYPE = 'file_encrypt';
@@ -255,6 +258,16 @@
     }
 
     /**
+     * @brief Whether the purge-all affordance should show (any row in the center).
+     * @return {boolean}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function centerHasAnyTasks() {
+        return Object.keys(tasks).length > 0;
+    }
+
+    /**
      * @brief Sort task ids by updatedAt descending.
      * @param {string[]} ids Task ids.
      * @return {string[]}
@@ -329,7 +342,7 @@
                     });
                 }
                 if (msg && window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function') {
-                    window.AppFlashToasts.push('danger', msg);
+                    window.AppFlashToasts.push(msg, 'danger');
                 }
                 return;
             }
@@ -337,16 +350,19 @@
                 window.FilesOperations.abortAllLocal();
             }
             tasks = {};
+            if (window.FilesOperations && typeof window.FilesOperations.dropAbsentFromServer === 'function') {
+                window.FilesOperations.dropAbsentFromServer({});
+            }
             (pack.json.tasks || []).forEach(function (task) {
                 upsert(task);
                 if (window.FilesOperations) {
                     window.FilesOperations.upsert(task);
                 }
             });
-            render();
+            scheduleRender();
             var doneMsg = root.getAttribute('data-msg-purge-done') || '';
             if (doneMsg && window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function') {
-                window.AppFlashToasts.push('success', doneMsg);
+                window.AppFlashToasts.push(doneMsg, 'success');
             }
         }).catch(function () {
             if (confirmModal && window.bootstrap && window.bootstrap.Modal) {
@@ -460,6 +476,21 @@
         meta.className = 'ops-center-row__meta';
         meta.textContent = typeLabel(task);
 
+        var progressBar = null;
+        if (!historyRow && task.progressKnown !== false) {
+            var percent = Math.min(100, Math.max(0, Number(task.percent) || 0));
+            progressBar = document.createElement('div');
+            progressBar.className = 'progress ops-center-row__progress';
+            progressBar.setAttribute('role', 'progressbar');
+            progressBar.setAttribute('aria-valuemin', '0');
+            progressBar.setAttribute('aria-valuemax', '100');
+            progressBar.setAttribute('aria-valuenow', String(percent));
+            var barFill = document.createElement('div');
+            barFill.className = 'progress-bar';
+            barFill.style.width = String(percent) + '%';
+            progressBar.appendChild(barFill);
+        }
+
         var actions = document.createElement('div');
         actions.className = 'ops-center-row__actions';
 
@@ -536,6 +567,9 @@
 
         wrap.appendChild(top);
         wrap.appendChild(meta);
+        if (progressBar) {
+            wrap.appendChild(progressBar);
+        }
         wrap.appendChild(actions);
 
         return wrap;
@@ -551,6 +585,30 @@
         if (!menuEl) {
             return;
         }
+        // #region agent log
+        debugRenderCount += 1;
+        var nowMs = Date.now();
+        if (nowMs - debugLastRenderLog > 400) {
+            debugLastRenderLog = nowMs;
+            fetch('http://127.0.0.1:7561/ingest/3271c38c-5e42-422b-a08d-ea33c4503745', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'e081d2' },
+                body: JSON.stringify({
+                    sessionId: 'e081d2',
+                    hypothesisId: 'H1',
+                    location: 'files-operations-center.js:render',
+                    message: 'ops center render',
+                    data: {
+                        renderCount: debugRenderCount,
+                        taskIds: Object.keys(tasks),
+                        panelOpen: !!(menuEl && menuEl.classList.contains('show')),
+                        pollActive: !!pollTimer
+                    },
+                    timestamp: nowMs
+                })
+            }).catch(function () {});
+        }
+        // #endregion
         var allIds = Object.keys(tasks);
         var activeIds = [];
         var historyIds = [];
@@ -610,7 +668,7 @@
         }
         menuEl.appendChild(historyWrap);
 
-        if (purgeEligibleCount() > 0) {
+        if (centerHasAnyTasks()) {
             var purgeWrap = document.createElement('div');
             purgeWrap.className = 'ops-center-purge';
             var purgeBtn = document.createElement('button');
@@ -638,13 +696,62 @@
     }
 
     /**
-     * @brief Insert or replace a task in the center.
-     * @param {object} task Task payload.
+     * @brief Coalesce full menu rebuilds so progress ticks do not destroy clickable buttons.
      * @return {void}
-     * @date 2026-11-09
+     * @date 2026-11-30
      * @author Stephane H.
      */
-    function upsert(task) {
+    function scheduleRender() {
+        if (renderCoalesceTimer) {
+            return;
+        }
+        renderCoalesceTimer = window.setTimeout(function () {
+            renderCoalesceTimer = 0;
+            render();
+        }, 120);
+    }
+
+    /**
+     * @brief Patch progress UI for one row without rebuilding the whole menu.
+     * @param {string} taskId Task id.
+     * @param {object} task Task payload.
+     * @return {boolean} True when the live row was updated.
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function patchRowProgress(taskId, task) {
+        if (!menuEl) {
+            return false;
+        }
+        var row = menuEl.querySelector('[data-ops-task-id="' + taskId + '"]');
+        if (!row) {
+            return false;
+        }
+        var percent = Math.min(100, Math.max(0, Number(task.percent) || 0));
+        var pctEl = row.querySelector('.ops-center-row__top .small.text-nowrap');
+        if (pctEl) {
+            pctEl.textContent = progressCaption(task);
+        }
+        var barShell = row.querySelector('.ops-center-row__progress');
+        if (barShell && task.progressKnown !== false) {
+            barShell.setAttribute('aria-valuenow', String(percent));
+            var fill = barShell.querySelector('.progress-bar');
+            if (fill) {
+                fill.style.width = String(percent) + '%';
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief Merge one task into the in-memory map without painting.
+     * @param {object} task Task payload.
+     * @return {void}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function mergeTask(task) {
         if (!task || !task.taskId) {
             return;
         }
@@ -654,8 +761,36 @@
             return;
         }
         tasks[String(merged.taskId)] = Object.assign({}, tasks[String(merged.taskId)] || {}, merged);
-        render();
-        maybeToast(tasks[String(task.taskId)]);
+    }
+
+    /**
+     * @brief Insert or replace a task in the center.
+     * @param {object} task Task payload.
+     * @param {{skipRender?: boolean, progressOnly?: boolean, skipToast?: boolean}} [options] Update mode.
+     * @return {void}
+     * @date 2026-11-09
+     * @author Stephane H.
+     */
+    function upsert(task, options) {
+        if (!task || !task.taskId) {
+            return;
+        }
+        var opts = options && typeof options === 'object' ? options : {};
+        var id = String(task.taskId);
+        var prev = tasks[id];
+        mergeTask(task);
+        var merged = tasks[id];
+        if (opts.skipRender) {
+            return;
+        }
+        if (opts.progressOnly && prev && String(prev.status || '') === String(merged.status || '')
+            && patchRowProgress(id, merged)) {
+            return;
+        }
+        scheduleRender();
+        if (!opts.skipToast) {
+            maybeToast(merged);
+        }
     }
 
     /**
@@ -667,7 +802,7 @@
      */
     function remove(taskId) {
         delete tasks[String(taskId || '')];
-        render();
+        scheduleRender();
     }
 
     /**
@@ -692,7 +827,7 @@
                 delete tasks[taskId];
             }
         });
-        render();
+        scheduleRender();
     }
 
     /**
@@ -794,7 +929,7 @@
         var msg = tpl.split('%name%').join(String(task.label || ''));
         var tone = status === 'done' ? 'success' : (status === 'cancelled' ? 'warning' : 'danger');
         if (msg && window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function') {
-            window.AppFlashToasts.push(tone, msg);
+            window.AppFlashToasts.push(msg, tone);
         }
         task._opsToastShown = true;
         task.notified = true;
@@ -811,12 +946,30 @@
      * @author Stephane H.
      */
     function pruneLocalTasksAbsentFromServer(serverIds) {
+        var pruned = [];
         Object.keys(tasks).forEach(function (id) {
             if (serverIds[id]) {
                 return;
             }
+            pruned.push(id);
             remove(id);
         });
+        // #region agent log
+        if (pruned.length > 0) {
+            fetch('http://127.0.0.1:7561/ingest/3271c38c-5e42-422b-a08d-ea33c4503745', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'e081d2' },
+                body: JSON.stringify({
+                    sessionId: 'e081d2',
+                    hypothesisId: 'H4',
+                    location: 'files-operations-center.js:pruneLocalTasksAbsentFromServer',
+                    message: 'pruned local ops rows',
+                    data: { prunedIds: pruned, serverIdCount: Object.keys(serverIds).length },
+                    timestamp: Date.now()
+                })
+            }).catch(function () {});
+        }
+        // #endregion
         if (window.FilesOperations && typeof window.FilesOperations.dropAbsentFromServer === 'function') {
             window.FilesOperations.dropAbsentFromServer(serverIds);
         }
@@ -828,6 +981,44 @@
      * @date 2026-11-09
      * @author Stephane H.
      */
+  /**
+     * @brief Poll interval in ms while the operations panel stays open.
+     * @return {number}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function opsPollIntervalMs() {
+        var parsed = parseInt(root.getAttribute('data-ops-poll-ms') || '3000', 10);
+
+        return parsed > 500 ? parsed : 3000;
+    }
+
+    /**
+     * @brief Start listing refresh while the center panel is visible.
+     * @return {void}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function startOpsPoll() {
+        if (pollTimer) {
+            return;
+        }
+        pollTimer = window.setInterval(refresh, opsPollIntervalMs());
+    }
+
+    /**
+     * @brief Stop live refresh for the operations center.
+     * @return {void}
+     * @date 2026-11-30
+     * @author Stephane H.
+     */
+    function stopOpsPoll() {
+        if (pollTimer) {
+            window.clearInterval(pollTimer);
+            pollTimer = 0;
+        }
+    }
+
     function refresh() {
         fetch(listUrl, {
             credentials: 'same-origin',
@@ -845,12 +1036,31 @@
                 if (task && task.taskId) {
                     serverIds[String(task.taskId)] = true;
                 }
-                upsert(task);
+                mergeTask(task);
                 if (window.FilesOperations) {
-                    window.FilesOperations.upsert(task);
+                    window.FilesOperations.upsert(task, { skipCenterRender: true, skipCenterToast: true });
                 }
             });
             pruneLocalTasksAbsentFromServer(serverIds);
+            scheduleRender();
+            // #region agent log
+            fetch('http://127.0.0.1:7561/ingest/3271c38c-5e42-422b-a08d-ea33c4503745', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'e081d2' },
+                body: JSON.stringify({
+                    sessionId: 'e081d2',
+                    hypothesisId: 'H2',
+                    location: 'files-operations-center.js:refresh',
+                    message: 'ops list from server',
+                    data: {
+                        serverTaskCount: json.tasks.length,
+                        serverTaskIds: json.tasks.map(function (t) { return t && t.taskId; }),
+                        localBeforePrune: Object.keys(tasks).length
+                    },
+                    timestamp: Date.now()
+                })
+            }).catch(function () {});
+            // #endregion
         }).catch(function () {
             return null;
         });
@@ -862,6 +1072,10 @@
                 hideCollapse(navCollapseEl);
             }
             refresh();
+            startOpsPoll();
+        });
+        menuEl.addEventListener('hidden.bs.collapse', function () {
+            stopOpsPoll();
         });
     }
     if (navCollapseEl) {
@@ -903,13 +1117,13 @@
     });
 
     window.addEventListener('pagehide', function () {
-        if (pollTimer) {
-            window.clearInterval(pollTimer);
-        }
+        stopOpsPoll();
     });
 
     window.FilesOperationsCenter = {
         upsert: upsert,
+        mergeTask: mergeTask,
+        scheduleRender: scheduleRender,
         remove: remove,
         dropBatchChildren: dropBatchChildren,
         refresh: refresh,

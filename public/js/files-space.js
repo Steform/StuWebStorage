@@ -1289,11 +1289,12 @@
          * @return {number[]} Indices to render in the queue list.
          */
         function resolveQueueVisibleIndices() {
-            var total = queueEntries.length;
+            var entries = activeQueueEntriesForUi();
+            var total = entries.length;
             if (postBatchReview) {
                 var errorIndices = [];
                 for (var r = 0; r < total; r++) {
-                    var reviewState = queueEntries[r].state;
+                    var reviewState = entries[r].state;
                     if (reviewState === 'error' || reviewState === 'cancelled') {
                         errorIndices.push(r);
                     }
@@ -1320,7 +1321,7 @@
             var visible = {};
             var activeIdx = -1;
             for (var i = 0; i < total; i++) {
-                var state = queueEntries[i].state;
+                var state = entries[i].state;
                 if (state === 'error' || state === 'cancelled') {
                     visible[i] = true;
                 }
@@ -1332,7 +1333,7 @@
             var pendingShown = 0;
             var startScan = activeIdx >= 0 ? activeIdx + 1 : 0;
             for (var j = startScan; j < total && pendingShown < 3; j++) {
-                if (queueEntries[j].state === 'pending') {
+                if (entries[j].state === 'pending') {
                     visible[j] = true;
                     pendingShown += 1;
                 }
@@ -1351,17 +1352,18 @@
          * @return {number}
          */
         function countHiddenPendingQueueItems() {
+            var entries = activeQueueEntriesForUi();
             var visible = resolveQueueVisibleIndices();
-            if (visible.length === 0 && !uploadBatchActive && queueEntries.length > queueDetailLimit) {
-                return queueEntries.length;
+            if (visible.length === 0 && !uploadBatchActive && entries.length > queueDetailLimit) {
+                return entries.length;
             }
             var visibleMap = {};
             visible.forEach(function (idx) {
                 visibleMap[idx] = true;
             });
             var hidden = 0;
-            for (var i = 0; i < queueEntries.length; i++) {
-                if (!visibleMap[i] && queueEntries[i].state === 'pending') {
+            for (var i = 0; i < entries.length; i++) {
+                if (!visibleMap[i] && entries[i].state === 'pending') {
                     hidden += 1;
                 }
             }
@@ -1376,13 +1378,14 @@
                 return;
             }
             queueList.innerHTML = '';
-            var total = queueEntries.length;
+            var viewEntries = activeQueueEntriesForUi();
+            var total = viewEntries.length;
             if (total < 1) {
                 return;
             }
 
             var totalSize = 0;
-            queueEntries.forEach(function (entry) {
+            viewEntries.forEach(function (entry) {
                 totalSize += entry.size || 0;
             });
 
@@ -1411,7 +1414,7 @@
 
             var indices = resolveQueueVisibleIndices();
             indices.forEach(function (idx) {
-                queueList.appendChild(createQueueListItem(queueEntries[idx], idx));
+                queueList.appendChild(createQueueListItem(viewEntries[idx], idx));
             });
 
             var hiddenPending = countHiddenPendingQueueItems();
@@ -1438,7 +1441,38 @@
          * @param {number} total Total bytes.
          * @return {void}
          */
+        /**
+         * @brief Progress for one row in a specific batch driver.
+         * @param {object} driver Batch runtime.
+         * @param {number} index Row index.
+         * @param {number} loaded Loaded bytes.
+         * @param {number} total Total bytes.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function updateQueueItemProgressForDriver(driver, index, loaded, total) {
+            var entry = driver.queueEntries[index];
+            if (entry && window.UploadWork) {
+                entry.uploadBytes = window.UploadWork.boundedPlain(
+                    Math.max(0, Number(entry.size) || 0),
+                    Math.max(0, Number(loaded) || 0),
+                    false,
+                    0
+                );
+            }
+            syncDriverToOperationsCenter(driver);
+            if (driver.batchId === activeBatchId && isModalShowingDrivingBatch()) {
+                paintWorkBars('running');
+            }
+        }
+
         function updateQueueItemProgress(index, loaded, total) {
+            var driver = activeBatchId ? batchDrivers[activeBatchId] : null;
+            if (driver) {
+                updateQueueItemProgressForDriver(driver, index, loaded, total);
+                return;
+            }
             var entry = queueEntries[index];
             if (entry && window.UploadWork) {
                 entry.uploadBytes = window.UploadWork.boundedPlain(
@@ -1457,7 +1491,69 @@
          * @param {string} errorMessage Optional error text.
          * @return {void}
          */
+        /**
+         * @brief Row state for one batch driver (modal only when foreground).
+         * @param {object} driver Batch runtime.
+         * @param {number} index Row index.
+         * @param {string} state Row state.
+         * @param {string} errorMessage Optional error.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function updateQueueItemStateForDriver(driver, index, state, errorMessage) {
+            if (!driver.queueEntries[index]) {
+                return;
+            }
+            driver.queueEntries[index].state = state;
+            driver.queueEntries[index].error = errorMessage || '';
+            if (state === 'processing') {
+                var processingSize = Math.max(0, Number(driver.queueEntries[index].size) || 0);
+                driver.queueEntries[index].uploadBytes = Math.max(
+                    Number(driver.queueEntries[index].uploadBytes) || 0,
+                    processingSize
+                );
+            }
+            if (state === 'done') {
+                var doneSize = Math.max(0, Number(driver.queueEntries[index].size) || 0);
+                driver.queueEntries[index].uploadBytes = doneSize;
+                driver.queueEntries[index].encryptBytes = doneSize;
+            }
+            syncDriverToOperationsCenter(driver);
+            if (driver.batchId !== activeBatchId || !isModalShowingDrivingBatch()) {
+                return;
+            }
+            var item = queueList ? queueList.querySelector('[data-files-upload-queue-index="' + String(index) + '"]') : null;
+            if (item) {
+                item.className = 'files-upload-queue-item files-upload-queue-item--' + state;
+            }
+            var badge = queueList ? queueList.querySelector('[data-files-upload-queue-status="' + String(index) + '"]') : null;
+            if (badge) {
+                badge.textContent = statusLabel(state);
+            }
+            if (errorMessage && item) {
+                var errEl = item.querySelector('.files-upload-queue-item__error');
+                if (!errEl) {
+                    errEl = document.createElement('div');
+                    errEl.className = 'small text-danger files-upload-queue-item__error';
+                    item.insertBefore(errEl, item.firstChild);
+                }
+                errEl.textContent = errorMessage;
+            }
+            if (uploadBatchActive && driver.queueEntries.length > queueDetailLimit) {
+                renderQueueUi();
+            }
+            if (uploadBatchActive) {
+                paintWorkBars('running');
+            }
+        }
+
         function updateQueueItemState(index, state, errorMessage) {
+            var driver = activeBatchId ? batchDrivers[activeBatchId] : null;
+            if (driver) {
+                updateQueueItemStateForDriver(driver, index, state, errorMessage);
+                return;
+            }
             if (!queueEntries[index]) {
                 return;
             }
@@ -1594,10 +1690,144 @@
         var csrfInputEl = formEl.querySelector('[name="_csrf_token"]');
         var uploadOpsTask = null;
         var activeBatchId = null;
+        var displayedBatchId = null;
         var activeBatchLabel = '';
         var activeUploadId = null;
+        var batchDrivers = Object.create(null);
+
+        /**
+         * @brief Active upload_batch pipelines keyed by batchId (parallel up to server ceiling).
+         * @return {number}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function countBatchDrivers() {
+            return Object.keys(batchDrivers).length;
+        }
+
+        /**
+         * @brief OPS snapshot for one driving batch driver.
+         * @param {object} driver Local batch runtime.
+         * @return {object|null}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function buildUploadOpsTaskForDriver(driver) {
+            if (!driver || !driver.batchId) {
+                return null;
+            }
+            var work = window.UploadWork
+                ? window.UploadWork.summarize(queueWorkItemsFrom(driver.queueEntries), 'running')
+                : { workDone: 0, workTotal: 0, percent: 0 };
+
+            return {
+                taskId: driver.batchId,
+                type: 'upload_batch',
+                status: 'running',
+                label: driver.label || 'upload',
+                phaseKey: 'files.ops.phase.upload',
+                progressKnown: true,
+                cancelSupported: true,
+                modalKey: 'files_upload',
+                doneBytes: work.workDone,
+                totalBytes: work.workTotal,
+                percent: work.percent
+            };
+        }
+
+        /**
+         * @brief Push batch progress to the operations center without repainting the modal.
+         * @param {object} driver Local batch runtime.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function syncDriverToOperationsCenter(driver) {
+            if (!driver || !window.FilesOperations) {
+                return;
+            }
+            window.FilesOperations.markRunning(modalEl, buildUploadOpsTaskForDriver(driver));
+        }
+
+        /**
+         * @brief Drop a finished driver and reset modal chrome when no pipeline remains.
+         * @param {string} batchId Batch id.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function releaseBatchDriver(batchId) {
+            delete batchDrivers[batchId];
+            if (activeBatchId === batchId) {
+                activeBatchId = null;
+                displayedBatchId = null;
+                activeBatchLabel = '';
+                uploadOpsTask = null;
+                activeUploadId = null;
+                uploadBatchActive = false;
+            }
+            if (countBatchDrivers() === 0) {
+                setSubmittingUi(false);
+                uploadCancelRequested = false;
+                if (window.FilesOperations) {
+                    window.FilesOperations.markIdle(modalEl);
+                }
+            }
+        }
+
+        /**
+         * @brief Keep an in-flight batch alive while the modal starts another lot.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function detachForegroundForAnotherBatch() {
+            if (activeBatchId && batchDrivers[activeBatchId]) {
+                manifestViewEntries = null;
+                stopViewedManifestPoll();
+            }
+        }
+
+        /**
+         * @brief Bind modal queue UI to one driving batch.
+         * @param {object} driver Local batch runtime.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function attachForegroundDriver(driver) {
+            queueEntries = driver.queueEntries;
+            uploadBatchActive = true;
+            if (!driver.batchId) {
+                return;
+            }
+            activeBatchId = driver.batchId;
+            displayedBatchId = driver.batchId;
+            activeBatchLabel = driver.label;
+            uploadOpsTask = driver.uploadOpsTask;
+            activeUploadId = driver.activeUploadId || null;
+        }
+
+        /**
+         * @brief Toast for upload-modal outcomes (concurrent ceiling, etc.).
+         * @param {string} message User-visible text.
+         * @param {string} [tone] Toast tone.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function pushUploadModalToast(message, tone) {
+            if (!message || !window.AppFlashToasts || typeof window.AppFlashToasts.push !== 'function') {
+                return;
+            }
+            var closeLabel = modalEl.getAttribute('data-files-toast-close-label') || '';
+            window.AppFlashToasts.push(message, tone || 'warning', { closeLabel: closeLabel });
+        }
         var encryptPollActive = false;
         var encryptProgressHandler = null;
+        var viewedManifestPollTimer = 0;
+        var VIEWED_MANIFEST_POLL_MS = 3000;
+        var manifestViewEntries = null;
 
         /**
          * @brief CSRF token for upload / encrypt endpoints.
@@ -1607,6 +1837,93 @@
          */
         function readUploadCsrf() {
             return csrfInputEl && csrfInputEl.value ? String(csrfInputEl.value) : '';
+        }
+
+        /**
+         * @brief Whether this tab still holds File objects for the active network batch.
+         * @return {boolean}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function hasLocalDrivingQueue() {
+            return Object.keys(batchDrivers).some(function (batchId) {
+                return hasLocalDrivingQueueForBatch(batchId);
+            });
+        }
+
+        /**
+         * @brief Whether this tab still uploads files for one batch id.
+         * @param {string} batchId Batch id.
+         * @return {boolean}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function hasLocalDrivingQueueForBatch(batchId) {
+            var driver = batchDrivers[batchId];
+            return !!(driver && driver.queueEntries.some(function (entry) {
+                return entry && entry.file;
+            }));
+        }
+
+        /**
+         * @brief Whether the modal paints the same batch that receives chunk progress in this tab.
+         * @return {boolean}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function isModalShowingDrivingBatch() {
+            if (!displayedBatchId) {
+                return !activeBatchId || displayedBatchId === activeBatchId;
+            }
+
+            return displayedBatchId === activeBatchId;
+        }
+
+        /**
+         * @brief Rows painted in the modal queue (manifest view or live driving queue).
+         * @return {Array<object>}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function activeQueueEntriesForUi() {
+            if (!isModalShowingDrivingBatch() && manifestViewEntries && manifestViewEntries.length > 0) {
+                return manifestViewEntries;
+            }
+
+            return queueEntries;
+        }
+
+        /**
+         * @brief Stop polling the manifest while another batch drives the network pipeline.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function stopViewedManifestPoll() {
+            if (viewedManifestPollTimer) {
+                window.clearInterval(viewedManifestPollTimer);
+                viewedManifestPollTimer = 0;
+            }
+        }
+
+        /**
+         * @brief Refresh a read-only batch view from the server while a different batch uploads locally.
+         * @return {void}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function maybeStartViewedManifestPoll() {
+            stopViewedManifestPoll();
+            if (!displayedBatchId || displayedBatchId === activeBatchId) {
+                return;
+            }
+            viewedManifestPollTimer = window.setInterval(function () {
+                if (!displayedBatchId || displayedBatchId === activeBatchId) {
+                    stopViewedManifestPoll();
+                    return;
+                }
+                loadBatchProgress(displayedBatchId, { quiet: true });
+            }, VIEWED_MANIFEST_POLL_MS);
         }
 
         /**
@@ -1640,9 +1957,9 @@
          * @date 2026-11-30
          * @author Stephane H.
          */
-        function queueWorkItems() {
+        function queueWorkItemsFrom(entries) {
             var items = [];
-            queueEntries.forEach(function (entry) {
+            entries.forEach(function (entry) {
                 items.push({
                     expectedBytes: Math.max(0, Number(entry && entry.size) || 0),
                     uploadBytes: Math.max(0, Number(entry && entry.uploadBytes) || 0),
@@ -1654,6 +1971,16 @@
         }
 
         /**
+         * @brief Work items for the network-driving batch queue.
+         * @return {Array<object>}
+         * @date 2026-11-30
+         * @author Stephane H.
+         */
+        function queueWorkItems() {
+            return queueWorkItemsFrom(queueEntries);
+        }
+
+        /**
          * @brief Paint the lot bar, each visible line, and the center percent from the shared formula.
          * @param {string} status Lot status. Only done turns an all-zero lot into 100.
          * @return {{workDone: number, workTotal: number, percent: number}}
@@ -1661,44 +1988,55 @@
          * @author Stephane H.
          */
         function paintWorkBars(status) {
+            var modalWork = window.UploadWork
+                ? window.UploadWork.summarize(queueWorkItemsFrom(activeQueueEntriesForUi()), status || 'running')
+                : { workDone: 0, workTotal: 0, percent: 0 };
             var work = window.UploadWork
                 ? window.UploadWork.summarize(queueWorkItems(), status || 'running')
                 : { workDone: 0, workTotal: 0, percent: 0 };
-            if (globalBar && globalBarWrap) {
-                globalBar.style.width = String(work.percent) + '%';
-                globalBarWrap.setAttribute('aria-valuenow', String(work.percent));
+            var barWork = isModalShowingDrivingBatch() ? work : modalWork;
+            if (isModalShowingDrivingBatch() || manifestViewEntries) {
+                if (globalBar && globalBarWrap) {
+                    globalBar.style.width = String(barWork.percent) + '%';
+                    globalBarWrap.setAttribute('aria-valuenow', String(barWork.percent));
+                }
+                if (globalBytes) {
+                    globalBytes.textContent = fillTemplate(msg('msgMultiGlobalBytes'), {
+                        '%done%': formatFilesSize(barWork.workDone),
+                        '%total%': formatFilesSize(barWork.workTotal)
+                    });
+                }
+                if (queueList && window.UploadWork) {
+                    activeQueueEntriesForUi().forEach(function (entry, index) {
+                        var bar = queueList.querySelector('[data-files-upload-queue-bar="' + String(index) + '"]');
+                        if (!bar) {
+                            return;
+                        }
+                        var pct = window.UploadWork.itemPercent(
+                            Math.max(0, Number(entry.size) || 0),
+                            Math.max(0, Number(entry.uploadBytes) || 0),
+                            Math.max(0, Number(entry.encryptBytes) || 0)
+                        );
+                        bar.style.width = String(pct) + '%';
+                        if (bar.parentElement) {
+                            bar.parentElement.setAttribute('aria-valuenow', String(pct));
+                        }
+                        var phaseEl = queueList.querySelector('[data-files-upload-queue-phases="' + String(index) + '"]');
+                        if (phaseEl) {
+                            phaseEl.textContent = phaseDetailText(entry);
+                        }
+                    });
+                }
+                paintBatchLabel();
+                paintWorkEta(barWork);
             }
-            if (globalBytes) {
-                globalBytes.textContent = fillTemplate(msg('msgMultiGlobalBytes'), {
-                    '%done%': formatFilesSize(work.workDone),
-                    '%total%': formatFilesSize(work.workTotal)
-                });
-            }
-            if (queueList && window.UploadWork) {
-                queueEntries.forEach(function (entry, index) {
-                    var bar = queueList.querySelector('[data-files-upload-queue-bar="' + String(index) + '"]');
-                    if (!bar) {
-                        return;
-                    }
-                    var pct = window.UploadWork.itemPercent(
-                        Math.max(0, Number(entry.size) || 0),
-                        Math.max(0, Number(entry.uploadBytes) || 0),
-                        Math.max(0, Number(entry.encryptBytes) || 0)
-                    );
-                    bar.style.width = String(pct) + '%';
-                    if (bar.parentElement) {
-                        bar.parentElement.setAttribute('aria-valuenow', String(pct));
-                    }
-                    var phaseEl = queueList.querySelector('[data-files-upload-queue-phases="' + String(index) + '"]');
-                    if (phaseEl) {
-                        phaseEl.textContent = phaseDetailText(entry);
-                    }
-                });
-            }
-            paintBatchLabel();
-            paintWorkEta(work);
-            if (window.FilesOperations && activeBatchId) {
-                window.FilesOperations.markRunning(modalEl, currentUploadOpsTask());
+            if (window.FilesOperations && activeBatchId && uploadBatchActive) {
+                var fgDriver = batchDrivers[activeBatchId];
+                if (fgDriver) {
+                    syncDriverToOperationsCenter(fgDriver);
+                } else {
+                    window.FilesOperations.markRunning(modalEl, currentUploadOpsTask());
+                }
             }
 
             return work;
@@ -1735,7 +2073,8 @@
          * @author Stephane H.
          */
         function paintBatchLabel() {
-            if (!activeBatchId || activeBatchLabel === '') {
+            var labelBatch = displayedBatchId || activeBatchId;
+            if (!labelBatch || activeBatchLabel === '') {
                 return;
             }
             if (globalLabel) {
@@ -1818,9 +2157,17 @@
          * @date 2026-11-30
          * @author Stephane H.
          */
-        function loadBatchProgress(batchId) {
+        /**
+         * @param {string} batchId Batch id.
+         * @param {{quiet?: boolean}} [options] When quiet, skip re-showing chrome.
+         * @return {Promise<void>}
+         */
+        function loadBatchProgress(batchId, options) {
+            var opts = options && typeof options === 'object' ? options : {};
             var template = modalEl.dataset.filesOperationsBatchUrlTemplate || '';
-            showBatchProgressUi();
+            if (!opts.quiet) {
+                showBatchProgressUi();
+            }
             if (template === '') {
                 return Promise.resolve();
             }
@@ -1851,12 +2198,22 @@
                     if (next < total && json.items.length > 0 && collected.length < 2000) {
                         return page(next);
                     }
-                    if (activeBatchId !== batchId) {
+                    if (displayedBatchId !== batchId) {
                         return;
                     }
-                    if (queueEntries.some(function (entry) { return entry && entry.file; })) {
+                    if (hasLocalDrivingQueueForBatch(batchId) && displayedBatchId === batchId) {
                         return;
                     }
+                    if (hasLocalDrivingQueue() && !hasLocalDrivingQueueForBatch(batchId)) {
+                        manifestViewEntries = collected;
+                        if (json.task && json.task.label) {
+                            activeBatchLabel = String(json.task.label);
+                        }
+                        renderQueueUi();
+                        paintWorkBars(json.task && json.task.status ? String(json.task.status) : 'running');
+                        return;
+                    }
+                    manifestViewEntries = null;
                     queueEntries = collected;
                     uploadBatchActive = true;
                     if (json.task && json.task.label) {
@@ -1913,6 +2270,10 @@
          * @author Stephane H.
          */
         function currentUploadOpsTask() {
+            var driver = activeBatchId ? batchDrivers[activeBatchId] : null;
+            if (driver) {
+                return buildUploadOpsTaskForDriver(driver);
+            }
             if (!activeBatchId) {
                 return null;
             }
@@ -1942,8 +2303,8 @@
          * @date 2026-11-30
          * @author Stephane H.
          */
-        function finishServerBatch(status) {
-            var batchId = activeBatchId;
+        function finishServerBatch(status, batchIdOpt) {
+            var batchId = batchIdOpt || activeBatchId;
             var template = modalEl.dataset.filesUploadBatchFinishUrlTemplate || '';
             if (!batchId || template === '') {
                 return Promise.resolve(null);
@@ -1981,9 +2342,14 @@
          */
         function paintEncryptProgress(done, total, task) {
             activeEncryptTaskId = task && task.taskId ? String(task.taskId) : activeEncryptTaskId;
-            if (activeBatchId) {
+            if (activeBatchId && isModalShowingDrivingBatch()) {
                 noteEncryptBytes(done, total);
                 paintWorkBars('running');
+            } else if (activeBatchId) {
+                noteEncryptBytes(done, total);
+                if (window.FilesOperations && uploadBatchActive) {
+                    window.FilesOperations.markRunning(modalEl, currentUploadOpsTask());
+                }
             } else if (window.FilesOperations && task) {
                 window.FilesOperations.markRunning(modalEl, task);
             }
@@ -2116,8 +2482,12 @@
             });
         }
 
+        modalEl.addEventListener('shown.bs.modal', function () {
+            maybeStartViewedManifestPoll();
+        });
+
         modalEl.addEventListener('hidden.bs.modal', function () {
-            if (uploadBusy || encryptPollActive || (activeEncryptTaskId && hasEncryptingEntry())) {
+            if (countBatchDrivers() > 0 || encryptPollActive || (activeEncryptTaskId && hasEncryptingEntry())) {
                 return;
             }
             clearEncryptLiveUi();
@@ -2128,9 +2498,12 @@
             activeEncryptTaskId = null;
             uploadOpsTask = null;
             activeBatchId = null;
+            displayedBatchId = null;
             activeBatchLabel = '';
             activeUploadId = null;
             encryptBackgroundPreferred = false;
+            manifestViewEntries = null;
+            stopViewedManifestPoll();
             if (errorEl) {
                 errorEl.classList.add('d-none');
                 errorEl.textContent = '';
@@ -2148,18 +2521,21 @@
                     if (taskType === 'upload_batch') {
                         if (task && task.taskId) {
                             var incomingId = String(task.taskId);
-                            var sameLiveBatch = activeBatchId === incomingId && queueEntries.some(function (entry) {
-                                return entry && entry.file;
-                            });
-                            activeBatchId = incomingId;
+                            displayedBatchId = incomingId;
                             activeBatchLabel = String(task.label || activeBatchLabel || '');
                             uploadOpsTask = task;
+                            var sameLiveBatch = hasLocalDrivingQueueForBatch(incomingId);
                             if (String(task.status || '') === 'running') {
                                 if (sameLiveBatch) {
+                                    attachForegroundDriver(batchDrivers[incomingId]);
+                                    manifestViewEntries = null;
                                     showBatchProgressUi();
                                     paintWorkBars('running');
+                                    maybeStartViewedManifestPoll();
                                 } else {
-                                    loadBatchProgress(incomingId);
+                                    loadBatchProgress(incomingId).then(function () {
+                                        maybeStartViewedManifestPoll();
+                                    });
                                 }
                             }
                         }
@@ -2185,16 +2561,33 @@
                     }
                 },
                 cancel: function (task) {
-                    uploadCancelRequested = true;
                     encryptBackgroundPreferred = false;
-                    if (String(task && task.type || '') === 'upload_batch') {
-                        clearWorkEta();
-                    }
-                    if (activeXhr) {
-                        activeXhr.abort();
-                    }
                     var taskId = task && task.taskId ? String(task.taskId) : '';
                     var taskType = String(task && task.type || '');
+                    if (taskType === 'upload_batch') {
+                        var batchDriver = batchDrivers[taskId];
+                        if (batchDriver) {
+                            batchDriver.cancelRequested = true;
+                            uploadCancelRequested = activeBatchId === taskId;
+                            if (batchDriver.activeXhr) {
+                                batchDriver.activeXhr.abort();
+                                batchDriver.activeXhr = null;
+                            }
+                        } else {
+                            uploadCancelRequested = true;
+                            if (activeXhr) {
+                                activeXhr.abort();
+                            }
+                        }
+                        if (activeBatchId === taskId || !batchDriver) {
+                            clearWorkEta();
+                        }
+                    } else {
+                        uploadCancelRequested = true;
+                        if (activeXhr) {
+                            activeXhr.abort();
+                        }
+                    }
                     if (taskType === 'upload_batch') {
                         var batchCancelTemplate = modalEl.dataset.filesUploadBatchCancelUrlTemplate || '';
                         if (batchCancelTemplate === '' || !/^[a-f0-9]{32}$/.test(taskId)) {
@@ -2259,15 +2652,17 @@
                     activeEncryptTaskId = null;
                     uploadOpsTask = null;
                     activeBatchId = null;
+                    displayedBatchId = null;
                     activeBatchLabel = '';
                     activeUploadId = null;
+                    stopViewedManifestPoll();
                     if (activeXhr) {
                         activeXhr.abort();
                         activeXhr = null;
                     }
                 },
                 isRunning: function () {
-                    return uploadBusy || encryptPollActive || !!(activeEncryptTaskId && hasEncryptingEntry());
+                    return countBatchDrivers() > 0 || encryptPollActive || !!(activeEncryptTaskId && hasEncryptingEntry());
                 }
             };
             window.FilesOperations.register('file_encrypt', uploadFamilyExecutor);
@@ -2276,7 +2671,7 @@
             window.FilesOperations.register('upload_batch', uploadFamilyExecutor);
             window.FilesOperations.bindFamilyB(modalEl, {
                 isRunning: function () {
-                    return uploadBusy || encryptPollActive || !!(activeEncryptTaskId && hasEncryptingEntry());
+                    return countBatchDrivers() > 0 || encryptPollActive || !!(activeEncryptTaskId && hasEncryptingEntry());
                 },
                 getTask: function () {
                     return currentUploadOpsTask();
@@ -2316,7 +2711,7 @@
 
         if (pickFolderBtn && folderInput) {
             pickFolderBtn.addEventListener('click', function () {
-                if (!uploadBusy) {
+                if (!encryptPollActive) {
                     folderInput.click();
                 }
             });
@@ -2335,7 +2730,26 @@
          * @author Stephane H.
          */
         function startBatch(rawEntries) {
-            if (uploadBusy) {
+            // #region agent log
+            fetch('http://127.0.0.1:7561/ingest/3271c38c-5e42-422b-a08d-ea33c4503745', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'e081d2' },
+                body: JSON.stringify({
+                    sessionId: 'e081d2',
+                    hypothesisId: 'H3',
+                    location: 'files-space.js:startBatch',
+                    message: 'startBatch called',
+                    data: {
+                        uploadBusy: !!uploadBusy,
+                        activeBatchId: activeBatchId,
+                        batchDriverCount: countBatchDrivers(),
+                        entryCount: Array.isArray(rawEntries) ? rawEntries.length : 0
+                    },
+                    timestamp: Date.now()
+                })
+            }).catch(function () {});
+            // #endregion
+            if (encryptPollActive) {
                 return;
             }
             var entries = filterUploadEntries(Array.isArray(rawEntries) ? rawEntries.slice() : []);
@@ -2382,20 +2796,30 @@
                 errorEl.textContent = '';
             }
 
+            detachForegroundForAnotherBatch();
+
+            var driver = {
+                batchId: null,
+                label: '',
+                queueEntries: entries.slice(),
+                cancelRequested: false,
+                activeXhr: null,
+                activeUploadId: null,
+                uploadOpsTask: null
+            };
+
             uploadCancelRequested = false;
-            uploadBatchActive = true;
-            showBatchProgressUi();
             queueListExpanded = false;
-            queueEntries = entries.slice();
             if (globalEta) {
                 globalEta.reset();
             }
             if (globalEtaEl) {
                 globalEtaEl.textContent = '';
             }
+            attachForegroundDriver(driver);
+            showBatchProgressUi();
             renderQueueUi();
             setSubmittingUi(true);
-            uploadOpsTask = null;
             if (queueWrap) {
                 queueWrap.classList.remove('d-none');
             }
@@ -2436,40 +2860,65 @@
                 appendRetainFields: appendRetainFields,
                 msg: msg,
                 isCancelled: function () {
-                    return uploadCancelRequested;
+                    return !!driver.cancelRequested;
                 },
                 setActiveXhr: function (xhr) {
-                    activeXhr = xhr;
+                    driver.activeXhr = xhr;
+                    if (driver.batchId === activeBatchId) {
+                        activeXhr = xhr;
+                    }
                 },
                 onFileProgress: function (index, loaded, total) {
-                    updateQueueItemProgress(index, loaded, total);
+                    updateQueueItemProgressForDriver(driver, index, loaded, total);
                 },
                 onFileStateChange: function (index, state, errorMessage) {
-                    updateQueueItemState(index, state, errorMessage);
+                    updateQueueItemStateForDriver(driver, index, state, errorMessage);
                 },
                 onChunkRetry: function () {
+                    if (driver.batchId !== activeBatchId) {
+                        return;
+                    }
                     var soft = msg('msgChunkRetrying');
                     if (soft && globalLabel) {
                         globalLabel.textContent = soft;
                     }
                 },
                 onFallbackRestart: function () {
+                    if (driver.batchId !== activeBatchId) {
+                        return;
+                    }
                     var soft = msg('msgChunkFallbackRestart') || msg('msgChunkRetrying');
                     if (soft && globalLabel) {
                         globalLabel.textContent = soft;
                     }
                 },
                 onUploadSessionStarted: function (uploadId) {
-                    activeUploadId = String(uploadId || '');
-                    if (window.FilesOperations && activeBatchId) {
-                        window.FilesOperations.markRunning(modalEl, currentUploadOpsTask());
+                    driver.activeUploadId = String(uploadId || '');
+                    if (driver.batchId === activeBatchId) {
+                        activeUploadId = driver.activeUploadId;
                     }
+                    syncDriverToOperationsCenter(driver);
                 },
                 onEncryptProgress: function (done, total, task) {
-                    paintEncryptProgress(done, total, task);
+                    if (driver.batchId === activeBatchId && isModalShowingDrivingBatch()) {
+                        paintEncryptProgress(done, total, task);
+                    } else if (driver.batchId === activeBatchId) {
+                        noteEncryptBytes(done, total);
+                        syncDriverToOperationsCenter(driver);
+                    } else {
+                        var savedQueue = queueEntries;
+                        queueEntries = driver.queueEntries;
+                        noteEncryptBytes(done, total);
+                        queueEntries = savedQueue;
+                        syncDriverToOperationsCenter(driver);
+                    }
                 },
                 onGlobalProgress: function (completedBytes, totalBytes, currentIndex, totalCount) {
-                    updateGlobalProgress(completedBytes, totalBytes, currentIndex, totalCount);
+                    if (driver.batchId === activeBatchId && isModalShowingDrivingBatch()) {
+                        updateGlobalProgress(completedBytes, totalBytes, currentIndex, totalCount);
+                    } else {
+                        syncDriverToOperationsCenter(driver);
+                    }
                 }
             };
             encryptProgressHandler = paintEncryptProgress;
@@ -2505,39 +2954,77 @@
                 return parseFetchJsonResponse(res);
             }).then(function (pack) {
                 if (!pack.ok || !pack.json || pack.json.status !== 'ok' || !pack.json.task || !pack.json.task.taskId) {
-                    throw new Error(diagnoseUploadHttpError(pack, msg));
+                    if (pack.status === 409
+                        && pack.json
+                        && pack.json.error_code === 'upload_batch.concurrent_limit') {
+                        var limitMsg = pack.json.message
+                            ? String(pack.json.message)
+                            : msg('msgBatchConcurrentLimit');
+                        pushUploadModalToast(limitMsg, 'warning');
+                        if (driver.batchId) {
+                            releaseBatchDriver(driver.batchId);
+                        } else {
+                            setSubmittingUi(false);
+                            if (countBatchDrivers() === 0) {
+                                uploadBatchActive = false;
+                            }
+                        }
+                        throw new Error('__upload_concurrent_limit__');
+                    }
+                    var errText = diagnoseUploadHttpError(pack, msg);
+                    if (pack.json && pack.json.message) {
+                        errText = String(pack.json.message);
+                    }
+                    throw new Error(errText);
                 }
-                activeBatchId = String(pack.json.task.taskId);
-                activeBatchLabel = String(pack.json.task.label || '');
-                uploadOpsTask = pack.json.task;
-                context.batchId = activeBatchId;
-                if (window.FilesOperations) {
-                    window.FilesOperations.markRunning(modalEl, currentUploadOpsTask());
-                }
+                var createdBatchId = String(pack.json.task.taskId);
+                driver.batchId = createdBatchId;
+                driver.label = String(pack.json.task.label || '');
+                driver.uploadOpsTask = pack.json.task;
+                batchDrivers[createdBatchId] = driver;
+                attachForegroundDriver(driver);
+                // #region agent log
+                fetch('http://127.0.0.1:7561/ingest/3271c38c-5e42-422b-a08d-ea33c4503745', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'e081d2' },
+                    body: JSON.stringify({
+                        sessionId: 'e081d2',
+                        hypothesisId: 'H5',
+                        location: 'files-space.js:startBatch:created',
+                        message: 'batch created on server',
+                        data: {
+                            batchId: createdBatchId,
+                            label: driver.label,
+                            batchDriverCount: countBatchDrivers()
+                        },
+                        timestamp: Date.now()
+                    })
+                }).catch(function () {});
+                // #endregion
+                context.batchId = createdBatchId;
+                syncDriverToOperationsCenter(driver);
+                setSubmittingUi(false);
                 showBatchProgressUi();
                 paintWorkBars('running');
-                return uploadFileQueue(queueEntries, context);
+                return uploadFileQueue(driver.queueEntries, context);
             }).then(function (summary) {
                 var terminalStatus = summary.cancelled ? 'cancelled' : (summary.failedCount > 0 ? 'failed' : 'done');
-                return finishServerBatch(terminalStatus).then(function (finished) {
+                var finishedBatchId = driver.batchId;
+                return finishServerBatch(terminalStatus, finishedBatchId).then(function (finished) {
                     if (finished && window.FilesOperations) {
                         window.FilesOperations.upsert(finished);
                     }
-                    activeBatchId = null;
-                    activeBatchLabel = '';
-                    activeUploadId = null;
+                    releaseBatchDriver(finishedBatchId);
                     return summary;
                 });
             }).then(function (summary) {
-                clearWorkEta();
-                setSubmittingUi(false);
-                uploadCancelRequested = false;
-                uploadBatchActive = false;
-                activeXhr = null;
-                encryptPollActive = false;
-                if (window.FilesOperations) {
-                    window.FilesOperations.markIdle(modalEl);
+                if (activeBatchId) {
+                    clearWorkEta();
                 }
+                if (activeBatchId === driver.batchId) {
+                    activeXhr = null;
+                }
+                encryptPollActive = false;
 
                 var listingShell = document.getElementById('files-live-region');
                 if (summary.cancelled) {
@@ -2548,30 +3035,45 @@
                     postBatchReview = false;
                 }
 
-                if (postBatchReview) {
+                if (postBatchReview && activeBatchId) {
                     renderQueueUi();
                 }
 
-                if (summary.failedCount === 0 && !summary.cancelled && listingShell && typeof runPartialFetch === 'function') {
-                    if (window.bootstrap && window.bootstrap.Modal) {
-                        window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                if (countBatchDrivers() === 0) {
+                    if (summary.failedCount === 0 && !summary.cancelled && listingShell && typeof runPartialFetch === 'function') {
+                        if (window.bootstrap && window.bootstrap.Modal) {
+                            window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                        }
+                        formEl.reset();
+                        fileInputEl.value = '';
+                        pendingEntriesOverride = null;
+                        refreshSelectionMeta();
+                        var searchQ = document.getElementById('files-search-q');
+                        runPartialFetch(searchQ ? String(searchQ.value || '').trim() : '');
+                        return;
                     }
-                    formEl.reset();
-                    fileInputEl.value = '';
-                    pendingEntriesOverride = null;
-                    refreshSelectionMeta();
-                    var searchQ = document.getElementById('files-search-q');
-                    runPartialFetch(searchQ ? String(searchQ.value || '').trim() : '');
-                    return;
-                }
 
-                if (summary.okCount > 0 && listingShell && typeof runPartialFetch === 'function') {
-                    var searchQ2 = document.getElementById('files-search-q');
-                    runPartialFetch(searchQ2 ? String(searchQ2.value || '').trim() : '');
+                    if (summary.okCount > 0 && listingShell && typeof runPartialFetch === 'function') {
+                        var searchQ2 = document.getElementById('files-search-q');
+                        runPartialFetch(searchQ2 ? String(searchQ2.value || '').trim() : '');
+                    }
+                } else if (summary.okCount > 0 && listingShell && typeof runPartialFetch === 'function') {
+                    var searchQ3 = document.getElementById('files-search-q');
+                    runPartialFetch(searchQ3 ? String(searchQ3.value || '').trim() : '');
                 }
             }).catch(function (err) {
-                setSubmittingUi(false);
-                uploadBatchActive = false;
+                if (err && err.message === '__upload_concurrent_limit__') {
+                    if (countBatchDrivers() === 0) {
+                        uploadBatchActive = false;
+                    }
+                    return;
+                }
+                if (driver.batchId) {
+                    releaseBatchDriver(driver.batchId);
+                } else {
+                    setSubmittingUi(false);
+                    uploadBatchActive = false;
+                }
                 activeXhr = null;
                 clearEncryptLiveUi();
                 showError(err && err.message ? err.message : msg('msgXhrNetworkError'));
@@ -7252,7 +7754,7 @@
                         window.bootstrap.Modal.getOrCreateInstance(renameModal).hide();
                     }
                     if (window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function' && pack.json.message) {
-                        window.AppFlashToasts.push('success', String(pack.json.message));
+                        window.AppFlashToasts.push(String(pack.json.message), 'success');
                     }
                     if (searchInput) {
                         runPartialFetch(searchInput.value.trim());
@@ -8721,7 +9223,7 @@
                             window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
                         }
                         if (window.AppFlashToasts && typeof window.AppFlashToasts.push === 'function' && payload.message) {
-                            window.AppFlashToasts.push('success', String(payload.message));
+                            window.AppFlashToasts.push(String(payload.message), 'success');
                         }
                         if (searchInput) {
                             runPartialFetch(searchInput.value.trim());

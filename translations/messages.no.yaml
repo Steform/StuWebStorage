@@ -323,6 +323,7 @@ files:
     progress_sending: Sender
     progress_processing: 'Kryptering pa serveren'
     progress_bar_aria: 'Fremdrift for filopplasting'
+    batch_busy_same_tab: 'En opplasting er fortsatt aktiv i denne fanen (selv om den er minimert). Fullfoer eller avbryt den for du starter en ny.'
     xhr_network_error: 'Kunne ikke na serveren. Sjekk tilkoblingen og proev igjen.'
     xhr_server_error: 'Serverfeil (HTTP %status%).'
     xhr_gateway_timeout: 'Tidsavbrudd (HTTP 504). Serveren brukte for lang tid; proev igjen med en mer stabil tilkobling.'
@@ -399,7 +400,7 @@ files:
     empty_history: 'Ingen nylig fullfoerte operasjoner'
     section_active: 'Pågår'
     section_history: Historikk
-    resume: Fortsett
+    resume: Åpne
     retry: 'Prøv igjen'
     view: Vis
     reduce: Minimer
@@ -408,8 +409,8 @@ files:
     purge_all: 'Stopp alt og slett alt'
     purge_all_abort: Avbryt
     purge_all_confirm_title: 'Stoppe alle operasjoner?'
-    purge_all_confirm_body: 'Paagaaende, blokkerte eller mislykkede operasjoner stoppes og fjernes fra senteret. Fullfoerte rader i historikken fjernes ikke av denne handlingen.'
-    purge_all_done: 'Operasjoner stoppet og fjernet fra senteret.'
+    purge_all_confirm_body: 'Pågående arbeid avbrytes. Senteret tømmes, inkludert historikk (leverte filer blir i lagringen).'
+    purge_all_done: 'Operasjonssenteret er tømt.'
     close_aria: 'Lukk operasjonsvindu'
     dismiss_title: 'Operasjon pågår'
     dismiss_body: 'Å lukke dette vinduet stopper ikke «%operation%». Minimer for å fortsette i bakgrunnen, eller avbryt?'
@@ -758,6 +759,7 @@ files:
     upload_too_large: 'Filen overskrider maksimal størrelse.'
     quota_exceeded: 'Lagringskvote nådd for denne brukeren.'
     upload_disk_wait: 'Ikke nok ledig disk til neste fil. Opplastingen venter mens kryptering frigjør plass.'
+    upload_batch_concurrent_limit: 'For mange opplastinger samtidig (maks %max%). Vent til en batch er ferdig, eller avbryt en i operasjonssenteret.'
     public_not_allowed: 'Rollene dine tillater ikke offentlig synlighet.'
     storage_failed: 'Kunne ikke lagre den krypterte filen.'
     runtime_permission_denied: 'Serveren kan ikke skrive under var/ (kryptering, utpakking, filer). Dette er ikke et tilkoblingsproblem. Som admin: sudo ./fix-runtime-permissions.sh --web-user www-data'

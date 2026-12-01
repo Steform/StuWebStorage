@@ -330,6 +330,7 @@ files:
     progress_sending: 'Envoi en cours'
     progress_processing: 'Chiffrement sur le serveur'
     progress_bar_aria: 'Progression de l''envoi du fichier'
+    batch_busy_same_tab: 'Un envoi est encore actif dans cet onglet (meme reduit). Terminez-le ou annulez-le avant d''en lancer un autre.'
     xhr_network_error: 'Le serveur est injoignable. Verifiez votre connexion et reessayez.'
     xhr_server_error: 'Erreur serveur (HTTP %status%).'
     xhr_gateway_timeout: 'Delai depasse (HTTP 504). Le serveur a mis trop longtemps a repondre ; reessayez avec une connexion plus stable.'
@@ -452,7 +453,7 @@ files:
     empty_history: 'Aucune operation terminee recemment'
     section_active: 'En cours'
     section_history: Historique
-    resume: Reprendre
+    resume: Ouvrir
     retry: Réessayer
     view: Voir
     reduce: Reduire
@@ -461,8 +462,8 @@ files:
     purge_all: 'Tout arreter et tout supprimer'
     purge_all_abort: Annuler
     purge_all_confirm_title: 'Arreter toutes les operations ?'
-    purge_all_confirm_body: 'Les operations en cours, bloquees ou echouees seront arretees et retirees du centre. Les lignes deja classees en historique (terminees) ne sont pas supprimees par cette action.'
-    purge_all_done: 'Operations arretees et retirees du centre.'
+    purge_all_confirm_body: 'Les operations en cours seront arretees. L''historique affiche dans le centre sera vide : les lignes en cours et terminees sont retirees de la liste (les fichiers deja livres restent sur l''espace).'
+    purge_all_done: 'Centre des operations vide.'
     close_aria: 'Fermer la fenetre d''operation'
     dismiss_title: 'Operation en cours'
     dismiss_body: 'Fermer cette fenetre n''arrete pas « %operation% ». Reduire pour continuer en arriere-plan, ou annuler ?'
@@ -823,6 +824,7 @@ files:
     quota_exceeded: 'Quota de stockage atteint pour cet utilisateur.'
     disk_full: 'Espace disque insuffisant pour telecharger et chiffrer ce fichier.'
     upload_disk_wait: 'Espace disque trop juste pour le fichier suivant. L''envoi attend que le chiffrement libere de la place.'
+    upload_batch_concurrent_limit: 'Trop d''envois en cours (maximum %max%). Attendez la fin d''un lot ou annulez-en un dans le centre des operations.'
     public_not_allowed: 'Vos roles ne permettent pas la visibilite publique.'
     storage_failed: 'Impossible d''enregistrer le fichier chiffre.'
     runtime_permission_denied: 'Le serveur n''a pas le droit d''ecrire sous var/ (chiffrement, extraction, fichiers). Ce n''est pas un probleme de connexion. En administrateur : sudo ./fix-runtime-permissions.sh --web-user www-data'

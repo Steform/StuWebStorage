@@ -1,4 +1,5 @@
 parameters:
+  env(APP_UPLOAD_MAX_CONCURRENT_BATCHES): '5'
   env(APP_FILES_STORAGE_ENABLED): '1'
   env(APP_USER_STORAGE_QUOTA_BYTES): '107374182400'
   env(APP_ZIP_EXTRACT_MAX_TOTAL_BYTES): '107374182400'
@@ -19,3 +20,4 @@ parameters:
   app.zip_extract_admin_max_seconds: '%env(int:APP_ZIP_EXTRACT_ADMIN_MAX_SECONDS)%'
   app.zip_extract_batch_size: '%env(int:APP_ZIP_EXTRACT_BATCH_SIZE)%'
   app.zip_extract_max_compression_ratio: '%env(int:APP_ZIP_EXTRACT_MAX_COMPRESSION_RATIO)%'
+  app.upload_max_concurrent_batches: '%env(int:APP_UPLOAD_MAX_CONCURRENT_BATCHES)%'
