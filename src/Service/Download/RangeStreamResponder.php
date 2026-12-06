@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Download;
 
 use App\Service\Audit\DownloadDiagnosticLogger;
+use App\Service\Audit\DownloadHttpErrorLogger;
 use App\Service\Http\HttpByteRange;
 use App\Service\Http\InvalidByteRangeException;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -22,11 +23,13 @@ final class RangeStreamResponder
     /**
      * @brief Construct responder.
      * @param DownloadDiagnosticLogger $downloadDiagnosticLogger Diagnostic logger.
+     * @param DownloadHttpErrorLogger|null $downloadHttpErrorLogger Optional var/log HTTP-error logger for mid-stream faults.
      * @date 2026-11-02
      * @author Stephane H.
      */
     public function __construct(
         private readonly DownloadDiagnosticLogger $downloadDiagnosticLogger,
+        private readonly ?DownloadHttpErrorLogger $downloadHttpErrorLogger = null,
     ) {
     }
 
@@ -75,6 +78,11 @@ final class RangeStreamResponder
                     'httpStatus' => Response::HTTP_SERVICE_UNAVAILABLE,
                     'errorCode' => $code,
                 ]));
+                $this->downloadHttpErrorLogger?->log('download.http.prepare_failed', Response::HTTP_SERVICE_UNAVAILABLE, [
+                    'error_code' => $code,
+                    'download_id' => $downloadId,
+                    'resource_kind' => (string) ($diagContext['extra']['resource_kind'] ?? ''),
+                ], $e);
 
                 return new Response('', Response::HTTP_SERVICE_UNAVAILABLE);
             }
@@ -237,6 +245,12 @@ final class RangeStreamResponder
                             'is_resume' => $start > 0 ? 1 : 0,
                         ]),
                     ]));
+                    $this->downloadHttpErrorLogger?->log('download.http.stream_failed', $status, [
+                        'download_id' => $downloadId,
+                        'bytes_sent' => $bytesSent,
+                        'bytes_total' => $size,
+                        'resource_kind' => (string) ($diagContext['extra']['resource_kind'] ?? ''),
+                    ], $e);
 
                     return;
                 }
@@ -255,6 +269,14 @@ final class RangeStreamResponder
                     'is_resume' => $start > 0 ? 1 : 0,
                 ]),
             ]));
+            if ($aborted) {
+                $this->downloadHttpErrorLogger?->log('download.http.stream_abort', $status, [
+                    'download_id' => $downloadId,
+                    'bytes_sent' => $bytesSent,
+                    'bytes_total' => $size,
+                    'resource_kind' => (string) ($diagContext['extra']['resource_kind'] ?? ''),
+                ]);
+            }
         }, $status);
 
         $this->applyCommonHeaders($response, $resource, $etag, $lastModified, $supportsRanges, true, $disposition);

@@ -38,7 +38,7 @@ final class UploadDiagnosticLogContractTest extends TestCase
     {
         $yaml = $this->readSource('config/packages/monolog.yaml');
         self::assertStringContainsString('- upload', $yaml);
-        self::assertStringContainsString('channels: ["!event", "!deprecation", "!upload"]', $yaml);
+        self::assertStringContainsString('channels: ["!event", "!deprecation", "!upload", "!download"]', $yaml);
         self::assertStringContainsString("path: \"%kernel.logs_dir%/%kernel.environment%.log\"", $yaml);
         self::assertMatchesRegularExpression('/upload:\s*\n\s*type: stream\s*\n\s*path: "%kernel.logs_dir%\/%kernel.environment%.log"\s*\n\s*level: info\s*\n\s*channels: \["upload"\]/', $yaml);
     }

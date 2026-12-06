@@ -4,6 +4,7 @@ monolog:
         - bug_report
         - cv_experience_admin
         - upload
+        - download
 
 when@dev:
     monolog:
@@ -54,12 +55,17 @@ when@prod:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
                 level: error
-                channels: ["!event", "!deprecation", "!upload"]
+                channels: ["!event", "!deprecation", "!upload", "!download"]
             upload:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
                 level: info
                 channels: ["upload"]
+            download:
+                type: stream
+                path: "%kernel.logs_dir%/%kernel.environment%.log"
+                level: warning
+                channels: ["download"]
             bug_report:
                 type: stream
                 path: "%kernel.logs_dir%/bug_report_%kernel.environment%.log"
