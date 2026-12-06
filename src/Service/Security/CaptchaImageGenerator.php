@@ -36,7 +36,8 @@ final class CaptchaImageGenerator
         ob_start();
         imagepng($image);
         $imageData = ob_get_clean() ?: '';
-        imagedestroy($image);
+        // GdImage is released when it leaves scope (PHP 8+ objects; explicit destroy is a deprecated no-op).
+        unset($image);
 
         return new Response($imageData, 200, [
             'Content-Type' => 'image/png',

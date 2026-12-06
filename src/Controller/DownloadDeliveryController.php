@@ -67,8 +67,8 @@ final class DownloadDeliveryController extends AbstractController
         $this->releaseSessionLock();
 
         // #region agent log
-        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-            'sessionId' => '4c097e',
+        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+            'sessionId' => '0d4a6f',
             'runId' => 'pre-fix',
             'hypothesisId' => 'A',
             'location' => 'DownloadDeliveryController.php:deliverFile',
@@ -109,6 +109,21 @@ final class DownloadDeliveryController extends AbstractController
             $this->downloadGrantService->now(),
         );
         if (!$decision->allowed) {
+            // #region agent log
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+                'sessionId' => '0d4a6f',
+                'runId' => 'pre-fix',
+                'hypothesisId' => 'E',
+                'location' => 'DownloadDeliveryController.php:deliverFile',
+                'message' => 'lease denied',
+                'data' => [
+                    'id' => $id,
+                    'httpStatus' => $decision->httpStatus,
+                    'errorCode' => $decision->errorCode,
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            // #endregion
             if ($decision->errorCode !== null) {
                 return $this->rejectGrant($decision->errorCode, $decision->httpStatus, $grant);
             }
@@ -119,8 +134,10 @@ final class DownloadDeliveryController extends AbstractController
         $path = $sharedFile->getStoragePath();
         if ($path === '' || !is_readable($path)) {
             // #region agent log
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-                'sessionId' => '4c097e',
+            $pathLen = strlen($path);
+            $dir = $path !== '' ? dirname($path) : '';
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+                'sessionId' => '0d4a6f',
                 'runId' => 'pre-fix',
                 'hypothesisId' => 'A',
                 'location' => 'DownloadDeliveryController.php:deliverFile',
@@ -128,10 +145,17 @@ final class DownloadDeliveryController extends AbstractController
                 'data' => [
                     'id' => $id,
                     'pathEmpty' => $path === '',
-                    'exists' => $path !== '' && file_exists($path),
-                    'readable' => $path !== '' && is_readable($path),
-                    'isFile' => $path !== '' && is_file($path),
+                    'pathLen' => $pathLen,
+                    'pathTail' => $pathLen > 0 ? substr($path, max(0, $pathLen - 80)) : '',
+                    'exists' => $path !== '' && @file_exists($path),
+                    'readable' => $path !== '' && @is_readable($path),
+                    'isFile' => $path !== '' && @is_file($path),
+                    'isDir' => $path !== '' && @is_dir($path),
+                    'dirExists' => $dir !== '' && @is_dir($dir),
+                    'dirReadable' => $dir !== '' && @is_readable($dir),
+                    'perms' => ($path !== '' && @file_exists($path)) ? substr(sprintf('%o', (int) @fileperms($path)), -4) : '',
                     'byteSize' => $sharedFile->getByteSize(),
+                    'ownerUserId' => $sharedFile->getOwnerUserId(),
                 ],
                 'timestamp' => (int) round(microtime(true) * 1000),
             ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
@@ -155,10 +179,10 @@ final class DownloadDeliveryController extends AbstractController
         ]);
 
         // #region agent log
-        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-            'sessionId' => '4c097e',
+        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+            'sessionId' => '0d4a6f',
             'runId' => 'pre-fix',
-            'hypothesisId' => 'B',
+            'hypothesisId' => 'C',
             'location' => 'DownloadDeliveryController.php:deliverFile',
             'message' => 'respond returned',
             'data' => [

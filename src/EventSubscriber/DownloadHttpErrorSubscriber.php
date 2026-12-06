@@ -85,6 +85,25 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
             $this->requestContext($request, null),
             $throwable,
         );
+        // #region agent log
+        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+            'sessionId' => '0d4a6f',
+            'runId' => 'pre-fix',
+            'hypothesisId' => 'B',
+            'location' => 'DownloadHttpErrorSubscriber.php:onKernelException',
+            'message' => 'download exception',
+            'data' => [
+                'route' => (string) $request->attributes->get('_route', ''),
+                'path' => $request->getPathInfo(),
+                'status' => $status,
+                'class' => $throwable::class,
+                'error' => substr($throwable->getMessage(), 0, 400),
+                'file' => basename($throwable->getFile()),
+                'line' => $throwable->getLine(),
+            ],
+            'timestamp' => (int) round(microtime(true) * 1000),
+        ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        // #endregion
         $request->attributes->set(self::LOGGED_ATTRIBUTE, true);
     }
 
@@ -119,6 +138,27 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
             $status,
             $this->requestContext($request, $this->safeBodySnippet($response instanceof StreamedResponse ? null : $response->getContent())),
         );
+        // #region agent log
+        if ($status >= 500) {
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+                'sessionId' => '0d4a6f',
+                'runId' => 'pre-fix',
+                'hypothesisId' => 'A',
+                'location' => 'DownloadHttpErrorSubscriber.php:onKernelResponse',
+                'message' => 'download 5xx response',
+                'data' => [
+                    'route' => (string) $request->attributes->get('_route', ''),
+                    'method' => $request->getMethod(),
+                    'path' => $request->getPathInfo(),
+                    'status' => $status,
+                    'resourceId' => is_numeric($request->attributes->get('id')) ? (int) $request->attributes->get('id') : null,
+                    'bodyLen' => $response instanceof StreamedResponse ? -1 : strlen((string) $response->getContent()),
+                    'isStreamed' => $response instanceof StreamedResponse,
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        }
+        // #endregion
     }
 
     /**

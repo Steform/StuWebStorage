@@ -2,3 +2,5 @@ doctrine_migrations:
     migrations_paths:
         'DoctrineMigrations': '%kernel.project_dir%/migrations'
     enable_profiler: false
+    # MySQL/MariaDB DDL implicitly commits; wrapping migrations in a transaction is deprecated.
+    transactional: false

@@ -58,10 +58,10 @@ final class RangeStreamResponder
         } catch (\RuntimeException $e) {
             $code = $e->getMessage();
             // #region agent log
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-                'sessionId' => '4c097e',
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+                'sessionId' => '0d4a6f',
                 'runId' => 'pre-fix',
-                'hypothesisId' => 'B',
+                'hypothesisId' => 'C',
                 'location' => 'RangeStreamResponder.php:prepareForDelivery',
                 'message' => 'prepareForDelivery failed',
                 'data' => [
@@ -213,8 +213,8 @@ final class RangeStreamResponder
                     $aborted = true;
                 } else {
                     // #region agent log
-                    @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-                        'sessionId' => '4c097e',
+                    @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+                        'sessionId' => '0d4a6f',
                         'runId' => 'pre-fix',
                         'hypothesisId' => 'D',
                         'location' => 'RangeStreamResponder.php:stream',

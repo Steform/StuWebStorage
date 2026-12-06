@@ -89,6 +89,21 @@ final class FileDownloadResource implements DownloadResourceInterface
         if ($path === '' || !is_readable($path)) {
             throw new \RuntimeException('download.storage_unreadable');
         }
+        // #region agent log
+        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+            'sessionId' => '0d4a6f',
+            'runId' => 'pre-fix',
+            'hypothesisId' => 'C',
+            'location' => 'FileDownloadResource.php:prepareForDelivery',
+            'message' => 'prepareForDelivery before ensureIndex',
+            'data' => [
+                'id' => $this->getSharedFileId(),
+                'size' => $this->getSize(),
+                'pathLen' => strlen($path),
+            ],
+            'timestamp' => (int) round(microtime(true) * 1000),
+        ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        // #endregion
         $this->rangeReader->ensureIndex($path, $this->getSize());
     }
 

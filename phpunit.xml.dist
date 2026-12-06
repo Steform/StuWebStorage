@@ -22,6 +22,7 @@
             <directory>tests/Unit/Service/Download</directory>
             <directory>tests/Unit/Service/Http</directory>
             <directory>tests/Unit/Service/Share</directory>
+            <directory>tests/Unit/Service/Security</directory>
             <directory>tests/Unit/EventSubscriber</directory>
         </testsuite>
     </testsuites>

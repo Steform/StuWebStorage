@@ -65,10 +65,10 @@ final class JsonApiExceptionSubscriber implements EventSubscriberInterface
         $path = $request->getPathInfo();
         // #region agent log
         if (str_contains($path, '/dl/') || str_contains($path, '/download') || str_contains($path, '/files/')) {
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-                'sessionId' => '4c097e',
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+                'sessionId' => '0d4a6f',
                 'runId' => 'pre-fix',
-                'hypothesisId' => 'C',
+                'hypothesisId' => 'B',
                 'location' => 'JsonApiExceptionSubscriber.php:onKernelException',
                 'message' => 'uncaught exception on download path',
                 'data' => [
