@@ -67,7 +67,7 @@ final class DownloadDeliveryController extends AbstractController
         $this->releaseSessionLock();
 
         // #region agent log
-        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+        $this->writeDownloadDebugLog([
             'sessionId' => '0d4a6f',
             'runId' => 'pre-fix',
             'hypothesisId' => 'A',
@@ -80,7 +80,7 @@ final class DownloadDeliveryController extends AbstractController
                 'hasGrant' => $this->downloadGrantService->extractRawFromRequest($request) !== '',
             ],
             'timestamp' => (int) round(microtime(true) * 1000),
-        ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        ]);
         // #endregion
 
         $inspection = $this->downloadGrantService->inspect(
@@ -110,7 +110,7 @@ final class DownloadDeliveryController extends AbstractController
         );
         if (!$decision->allowed) {
             // #region agent log
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+            $this->writeDownloadDebugLog([
                 'sessionId' => '0d4a6f',
                 'runId' => 'pre-fix',
                 'hypothesisId' => 'E',
@@ -122,7 +122,7 @@ final class DownloadDeliveryController extends AbstractController
                     'errorCode' => $decision->errorCode,
                 ],
                 'timestamp' => (int) round(microtime(true) * 1000),
-            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            ]);
             // #endregion
             if ($decision->errorCode !== null) {
                 return $this->rejectGrant($decision->errorCode, $decision->httpStatus, $grant);
@@ -133,10 +133,39 @@ final class DownloadDeliveryController extends AbstractController
 
         $path = $sharedFile->getStoragePath();
         if ($path === '' || !is_readable($path)) {
-            // #region agent log
+            $pathEmpty = $path === '';
+            $exists = !$pathEmpty && @file_exists($path);
+            $readable = !$pathEmpty && @is_readable($path);
             $pathLen = strlen($path);
-            $dir = $path !== '' ? dirname($path) : '';
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+            $dir = !$pathEmpty ? dirname($path) : '';
+            $request->attributes->set('_download_error_code', 'storage_unreadable');
+            $request->attributes->set('_download_storage_empty', $pathEmpty ? 1 : 0);
+            $request->attributes->set('_download_storage_exists', $exists ? 1 : 0);
+            $request->attributes->set('_download_storage_readable', $readable ? 1 : 0);
+            $request->attributes->set('_download_storage_path_len', $pathLen);
+            $this->downloadDiagnosticLogger->log(
+                $this->downloadDiagnosticLogger->newDownloadId(),
+                'storage_unreadable',
+                'error',
+                [
+                    'httpStatus' => Response::HTTP_INTERNAL_SERVER_ERROR,
+                    'errorCode' => 'storage_unreadable',
+                    'sharedFileId' => $id,
+                    'actorType' => (string) ($grant['actorType'] ?? ''),
+                    'bytesTotal' => $sharedFile->getByteSize(),
+                    'extra' => [
+                        'path_empty' => $pathEmpty ? 1 : 0,
+                        'exists' => $exists ? 1 : 0,
+                        'readable' => $readable ? 1 : 0,
+                        'is_file' => !$pathEmpty && @is_file($path) ? 1 : 0,
+                        'dir_exists' => $dir !== '' && @is_dir($dir) ? 1 : 0,
+                        'path_len' => $pathLen,
+                        'path_tail' => $pathLen > 0 ? substr($path, max(0, $pathLen - 80)) : '',
+                    ],
+                ],
+            );
+            // #region agent log
+            $this->writeDownloadDebugLog([
                 'sessionId' => '0d4a6f',
                 'runId' => 'pre-fix',
                 'hypothesisId' => 'A',
@@ -144,23 +173,23 @@ final class DownloadDeliveryController extends AbstractController
                 'message' => 'explicit 500 storage unreadable',
                 'data' => [
                     'id' => $id,
-                    'pathEmpty' => $path === '',
+                    'pathEmpty' => $pathEmpty,
                     'pathLen' => $pathLen,
                     'pathTail' => $pathLen > 0 ? substr($path, max(0, $pathLen - 80)) : '',
-                    'exists' => $path !== '' && @file_exists($path),
-                    'readable' => $path !== '' && @is_readable($path),
-                    'isFile' => $path !== '' && @is_file($path),
-                    'isDir' => $path !== '' && @is_dir($path),
+                    'exists' => $exists,
+                    'readable' => $readable,
+                    'isFile' => !$pathEmpty && @is_file($path),
+                    'isDir' => !$pathEmpty && @is_dir($path),
                     'dirExists' => $dir !== '' && @is_dir($dir),
                     'dirReadable' => $dir !== '' && @is_readable($dir),
-                    'perms' => ($path !== '' && @file_exists($path)) ? substr(sprintf('%o', (int) @fileperms($path)), -4) : '',
+                    'perms' => $exists ? substr(sprintf('%o', (int) @fileperms($path)), -4) : '',
                     'byteSize' => $sharedFile->getByteSize(),
                     'ownerUserId' => $sharedFile->getOwnerUserId(),
                 ],
                 'timestamp' => (int) round(microtime(true) * 1000),
-            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            ]);
             // #endregion
-            return new Response('', Response::HTTP_INTERNAL_SERVER_ERROR);
+            return new Response('storage_unreadable', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
         if (!$this->encryptedRangeReader->supportsRanges($path)) {
             return new Response('download.legacy_unsupported', Response::HTTP_UNSUPPORTED_MEDIA_TYPE);
@@ -179,7 +208,7 @@ final class DownloadDeliveryController extends AbstractController
         ]);
 
         // #region agent log
-        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+        $this->writeDownloadDebugLog([
             'sessionId' => '0d4a6f',
             'runId' => 'pre-fix',
             'hypothesisId' => 'C',
@@ -192,7 +221,7 @@ final class DownloadDeliveryController extends AbstractController
                 'byteSize' => $sharedFile->getByteSize(),
             ],
             'timestamp' => (int) round(microtime(true) * 1000),
-        ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        ]);
         // #endregion
 
         return $response;
@@ -479,5 +508,19 @@ final class DownloadDeliveryController extends AbstractController
         }
 
         return $this->folderShareAuthorizationService->canAccessFileViaFriends($sharedFile, $requesterId);
+    }
+
+    /**
+     * @brief Append one NDJSON debug line locally and in var/log (prod-readable).
+     * @param array<string, mixed> $payload Log payload.
+     * @return void
+     * @date 2026-12-06
+     * @author Stephane H.
+     */
+    private function writeDownloadDebugLog(array $payload): void
+    {
+        $line = json_encode($payload, JSON_UNESCAPED_SLASHES)."\n";
+        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', $line, FILE_APPEND);
+        @file_put_contents(dirname(__DIR__, 2).'/var/log/debug-0d4a6f.log', $line, FILE_APPEND);
     }
 }

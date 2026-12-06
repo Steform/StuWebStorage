@@ -140,7 +140,7 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
         );
         // #region agent log
         if ($status >= 500) {
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+            $line = json_encode([
                 'sessionId' => '0d4a6f',
                 'runId' => 'pre-fix',
                 'hypothesisId' => 'A',
@@ -152,11 +152,17 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
                     'path' => $request->getPathInfo(),
                     'status' => $status,
                     'resourceId' => is_numeric($request->attributes->get('id')) ? (int) $request->attributes->get('id') : null,
-                    'bodyLen' => $response instanceof StreamedResponse ? -1 : strlen((string) $response->getContent()),
+                    'errorCode' => (string) $request->attributes->get('_download_error_code', ''),
+                    'storageEmpty' => $request->attributes->get('_download_storage_empty'),
+                    'storageExists' => $request->attributes->get('_download_storage_exists'),
+                    'storageReadable' => $request->attributes->get('_download_storage_readable'),
+                    'body' => $response instanceof StreamedResponse ? '' : substr((string) $response->getContent(), 0, 80),
                     'isStreamed' => $response instanceof StreamedResponse,
                 ],
                 'timestamp' => (int) round(microtime(true) * 1000),
-            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            ], JSON_UNESCAPED_SLASHES)."\n";
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', $line, FILE_APPEND);
+            @file_put_contents(dirname(__DIR__, 2).'/var/log/debug-0d4a6f.log', $line, FILE_APPEND);
         }
         // #endregion
     }
@@ -207,6 +213,16 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
         $id = $request->attributes->get('id');
         if (is_numeric($id)) {
             $context['resource_id'] = (int) $id;
+        }
+        $errorCode = $request->attributes->get('_download_error_code');
+        if (is_string($errorCode) && $errorCode !== '') {
+            $context['error_code'] = $errorCode;
+        }
+        foreach (['storage_empty', 'storage_exists', 'storage_readable', 'storage_path_len'] as $key) {
+            $value = $request->attributes->get('_download_'.$key);
+            if (is_int($value) || is_bool($value) || (is_string($value) && $value !== '')) {
+                $context[$key] = is_bool($value) ? (int) $value : $value;
+            }
         }
         $token = $request->attributes->get('token');
         if (is_string($token) && $token !== '') {
