@@ -1078,7 +1078,7 @@ final class UploadEncryptJobService
     }
 
     /**
-     * @brief Purge expired encrypt job metadata for one owner.
+     * @brief Purge expired encrypt job metadata for one owner. Done jobs drop meta only; the live SharedFile cipher is never unlinked.
      * @param int $ownerUserId Owner id.
      * @param string|null $exceptTaskId Optional task id left untouched (active tick).
      * @return array{removed: int, errors: int}
@@ -1122,8 +1122,42 @@ final class UploadEncryptJobService
             if (!$expiredRunning && !$expiredTerminal && !$expiredRetain) {
                 continue;
             }
-            $this->cleanupCipherArtifacts((string) ($m['cipher_path'] ?? ''));
-            $this->discardPlain($ownerUserId, $m);
+            $cipherPath = (string) ($m['cipher_path'] ?? '');
+            $keepLiveCipher = $status === self::STATUS_DONE;
+            // #region agent log
+            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
+                'sessionId' => '0d4a6f',
+                'runId' => 'post-fix',
+                'hypothesisId' => 'PURGE',
+                'location' => 'UploadEncryptJobService.php:purgeExpiredForOwner',
+                'message' => 'expired encrypt meta purge',
+                'data' => [
+                    'ownerUserId' => $ownerUserId,
+                    'status' => $status,
+                    'keepLiveCipher' => $keepLiveCipher,
+                    'cipherExistsBefore' => $cipherPath !== '' && @is_file($cipherPath),
+                    'pathTail' => $cipherPath !== '' ? substr($cipherPath, max(0, strlen($cipherPath) - 80)) : '',
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            @file_put_contents(dirname(__DIR__, 3).'/var/log/debug-0d4a6f.log', json_encode([
+                'sessionId' => '0d4a6f',
+                'runId' => 'post-fix',
+                'hypothesisId' => 'PURGE',
+                'location' => 'UploadEncryptJobService.php:purgeExpiredForOwner',
+                'message' => 'expired encrypt meta purge',
+                'data' => [
+                    'ownerUserId' => $ownerUserId,
+                    'status' => $status,
+                    'keepLiveCipher' => $keepLiveCipher,
+                ],
+                'timestamp' => (int) round(microtime(true) * 1000),
+            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+            // #endregion
+            if (!$keepLiveCipher) {
+                $this->cleanupCipherArtifacts($cipherPath);
+                $this->discardPlain($ownerUserId, $m);
+            }
             if (@unlink($metaFile)) {
                 ++$removed;
             } else {

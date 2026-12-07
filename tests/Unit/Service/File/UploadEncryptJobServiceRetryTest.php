@@ -14,6 +14,7 @@ use App\Service\Audit\UploadDiagnosticLogger;
 use App\Service\File\ChunkedUploadService;
 use App\Service\File\FileEncryptionService;
 use App\Service\File\FolderPathMaterializerService;
+use App\Service\File\OpsRetention;
 use App\Service\File\UploadEncryptJobService;
 use App\Service\File\UserStorageQuotaService;
 use App\Service\Infrastructure\DatabaseConnectionGuardian;
@@ -130,6 +131,39 @@ final class UploadEncryptJobServiceRetryTest extends TestCase
             self::assertSame('upload_encrypt.not_found', $e->getMessage());
         }
         self::assertGreaterThan(0, (int) $failed['retainUntil']);
+    }
+
+    /**
+     * @brief Expired done OPS meta is dropped but the live SharedFile cipher stays on disk.
+     * @return void
+     * @date 2026-12-07
+     * @author Stephane H.
+     */
+    public function testExpiredDonePurgeRemovesMetaButKeepsCipher(): void
+    {
+        $owner = 9;
+        $taskId = str_repeat('d', 32);
+        $jobsDir = $this->tmpRoot.'/var/tasks/'.$owner;
+        mkdir($jobsDir, 0777, true);
+        $sharedDir = $this->tmpRoot.'/var/shared/'.$owner;
+        mkdir($sharedDir, 0777, true);
+        $cipher = $sharedDir.'/live.dat';
+        file_put_contents($cipher, 'ciphertext');
+        $metaPath = $jobsDir.'/'.$taskId.'.json';
+        file_put_contents($metaPath, json_encode([
+            'task_id' => $taskId,
+            'type' => UploadEncryptJobService::TYPE_FILE_ENCRYPT,
+            'status' => UploadEncryptJobService::STATUS_DONE,
+            'cipher_path' => $cipher,
+            'created_at' => time() - 200000,
+            'finished_at' => time() - OpsRetention::TERMINAL_SECONDS - 10,
+        ], JSON_THROW_ON_ERROR));
+
+        $this->makeService()->purgeExpiredForOwner($owner);
+
+        self::assertFileDoesNotExist($metaPath);
+        self::assertFileExists($cipher);
+        self::assertSame('ciphertext', (string) file_get_contents($cipher));
     }
 
     /**

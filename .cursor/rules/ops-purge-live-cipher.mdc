@@ -1,0 +1,39 @@
+---
+description: Never delete a delivered SharedFile .dat when purging OPS encrypt/extract metadata
+globs: src/Service/File/**/*.php,src/Service/Download/**/*.php,src/Service/Admin/UserHardDelete*.php,src/Command/*Purge*.php,tests/Unit/Service/File/**/*Purge*,tests/Functional/Files/Operations*Purge*
+alwaysApply: true
+---
+
+# OPS purge must not destroy live storage
+
+Epics: `EPIC-OPS-centre-operations.md` (Q5 / US-18), `EPIC-OPS-purge-all.md` (P4).
+
+After a successful `file_encrypt`, `meta.cipher_path` **is** `SharedFile.storage_path` (`var/shared/{owner}/{hex}.dat`). Purging OPS **metadata** (24h after `finished_at`, opportunistic list, `app:operations:purge-expired`, Purge all) must never `unlink` that file. The DB row stays; the listing then 404s on download.
+
+Incident 2026-12-06: `UploadEncryptJobService::purgeExpiredForOwner` called `cleanupCipherArtifacts($cipher_path)` for **`done`** jobs. User files vanished; `SharedFile` rows remained.
+
+## Non-negotiable
+
+- `status === done` → drop JSON/cancel meta only. Do **not** call `cleanupCipherArtifacts`, `unlink` on `cipher_path`, or `discardPlain` for that job.
+- `cleanupCipherArtifacts` is only for **incomplete** work: `running` abandoned, `failed`, `cancelled`.
+- ZIP extract already keeps delivered files (`rollbackJobArtifacts` only when not terminal). Do not “align” extract onto the encrypt bug.
+- `UserHardDeletePurgeService` may delete storage **with** the user row. That is not OPS purge.
+- A missing `.dat` with a remaining `SharedFile` is **404** `storage_unreadable`, never HTTP 500.
+- Any change to purge/cleanup must keep `testExpiredDonePurgeRemovesMetaButKeepsCipher` green (or add an equivalent).
+
+```php
+// BAD — deletes the user's encrypted file
+$this->cleanupCipherArtifacts((string) ($m['cipher_path'] ?? ''));
+
+// GOOD — live payload stays on disk
+if ($status !== self::STATUS_DONE) {
+    $this->cleanupCipherArtifacts($cipherPath);
+    $this->discardPlain($ownerUserId, $m);
+}
+```
+
+## Quick check
+
+- [ ] Done-job purge does not `unlink` `var/shared/**/*.dat`
+- [ ] Failed/cancelled still clean partial ciphers
+- [ ] Contract/unit test still asserts the done-cipher keep

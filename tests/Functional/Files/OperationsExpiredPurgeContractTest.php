@@ -54,6 +54,7 @@ final class OperationsExpiredPurgeContractTest extends TestCase
 
         $encrypt = $this->readSource('src/Service/File/UploadEncryptJobService.php');
         self::assertStringContainsString('purgeExpiredGlobally', $encrypt);
+        self::assertStringContainsString('keepLiveCipher = $status === self::STATUS_DONE', $encrypt);
 
         $center = $this->readSource('public/js/files-operations-center.js');
         self::assertStringContainsString('pruneLocalTasksAbsentFromServer', $center);
