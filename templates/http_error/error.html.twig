@@ -1,0 +1,66 @@
+{% set currentLocale = locale|default('en') %}
+{% set currentTheme = theme|default('light') %}
+<!DOCTYPE html>
+<html lang="{{ currentLocale }}" data-bs-theme="{{ currentTheme }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ storage_site_title() }} | {{ status_code }} — {{ title }}</title>
+    <link rel="icon" type="{{ storage_favicon_type() }}" href="{{ asset(storage_favicon_href()) }}">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{{ asset('css/http-error.css') }}" rel="stylesheet">
+</head>
+<body class="{{ currentTheme == 'dark' ? 'bg-dark text-light theme-dark' : 'bg-light text-dark theme-light' }}">
+    <header class="http-error-page__brand text-center py-4">
+        <a class="d-inline-flex align-items-center gap-2 fw-semibold text-body-secondary text-decoration-none" href="{{ path('app_home') }}">
+            <i class="bi bi-cloud-arrow-up-fill text-primary" aria-hidden="true"></i>
+            <span>{{ storage_site_title() }}</span>
+        </a>
+    </header>
+    <main class="http-error-page container{% if diagnostic %} http-error-page--with-diagnostic{% endif %}" data-http-error-page data-http-error-status="{{ status_code }}">
+        <section class="http-error-page__card card border-0 shadow-sm mx-auto">
+            <div class="card-body text-center p-4 p-md-5">
+                <div class="http-error-page__icon mb-3" aria-hidden="true">
+                    <i class="bi bi-{{ icon }}"></i>
+                </div>
+                <p class="http-error-page__code mb-2">{{ status_code }}</p>
+                <h1 class="h3 mb-3">{{ title }}</h1>
+                <p class="text-body-secondary mb-4">{{ message }}</p>
+                {% if actions is not empty %}
+                    <div class="d-flex flex-wrap justify-content-center gap-2">
+                        {% for action in actions %}
+                            {% if action.kind == 'back' %}
+                                <button type="button" class="{{ action.class }} http-error-page__back" data-http-error-action="back">{{ action.label }}</button>
+                            {% else %}
+                                <a class="{{ action.class }}" href="{{ action.href }}" data-http-error-action="{{ action.kind }}">{{ action.label }}</a>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                {% endif %}
+                {% if show_reference and error_id %}
+                    <p class="http-error-page__reference text-body-secondary mb-0 mt-4">
+                        <span class="http-error-page__reference-label">{{ reference_label }}</span>
+                        <span class="http-error-page__reference-value font-monospace" data-http-error-reference>{{ error_id }}</span>
+                    </p>
+                {% endif %}
+            </div>
+        </section>
+        {% if diagnostic %}
+            {% include 'http_error/_diagnostic.html.twig' %}
+        {% endif %}
+    </main>
+    <script>
+        (function () {
+            var nodes = document.getElementsByClassName('http-error-page__back');
+            for (var i = 0; i < nodes.length; i++) {
+                nodes[i].addEventListener('click', function () {
+                    if (window.history.length > 1) {
+                        window.history.back();
+                    }
+                });
+            }
+        }());
+    </script>
+</body>
+</html>

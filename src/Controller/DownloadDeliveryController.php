@@ -148,7 +148,7 @@ final class DownloadDeliveryController extends AbstractController
                 'storage_unreadable',
                 'error',
                 [
-                    'httpStatus' => Response::HTTP_INTERNAL_SERVER_ERROR,
+                    'httpStatus' => Response::HTTP_NOT_FOUND,
                     'errorCode' => 'storage_unreadable',
                     'sharedFileId' => $id,
                     'actorType' => (string) ($grant['actorType'] ?? ''),
@@ -167,10 +167,10 @@ final class DownloadDeliveryController extends AbstractController
             // #region agent log
             $this->writeDownloadDebugLog([
                 'sessionId' => '0d4a6f',
-                'runId' => 'pre-fix',
+                'runId' => 'post-fix',
                 'hypothesisId' => 'A',
                 'location' => 'DownloadDeliveryController.php:deliverFile',
-                'message' => 'explicit 500 storage unreadable',
+                'message' => 'storage unreadable mapped to 404',
                 'data' => [
                     'id' => $id,
                     'pathEmpty' => $pathEmpty,
@@ -189,7 +189,7 @@ final class DownloadDeliveryController extends AbstractController
                 'timestamp' => (int) round(microtime(true) * 1000),
             ]);
             // #endregion
-            return new Response('storage_unreadable', Response::HTTP_INTERNAL_SERVER_ERROR);
+            return new Response('storage_unreadable', Response::HTTP_NOT_FOUND);
         }
         if (!$this->encryptedRangeReader->supportsRanges($path)) {
             return new Response('download.legacy_unsupported', Response::HTTP_UNSUPPORTED_MEDIA_TYPE);

@@ -134,14 +134,15 @@ class LocaleSubscriber implements EventSubscriberInterface
     /**
      * @brief Return subscribed events.
      * @param void No input parameter.
-     * @return array<string, string>
+     * @return array<string, array{0: string, 1: int}>
      * @date 2026-04-23
      * @author Stephane H.
      */
     public static function getSubscribedEvents(): array
     {
         return [
-            KernelEvents::REQUEST => 'onKernelRequest',
+            // Before the router (32) so a 404 still receives the visitor locale.
+            KernelEvents::REQUEST => ['onKernelRequest', 40],
         ];
     }
 }

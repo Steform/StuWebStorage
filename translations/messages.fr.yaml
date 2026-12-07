@@ -1417,3 +1417,100 @@ maintenance:
     message_placeholder: 'Exemple : maintenance planifiee ce soir de 22h a minuit.'
     message_help: 'Optionnel. Affiche sur l''accueil lorsque la maintenance est active.'
     save: 'Enregistrer la maintenance'
+http_error:
+  reference_label: Référence
+  diagnostic:
+    title: Diagnostic administrateur
+    error_id: Identifiant d'erreur
+    occurred_at: Horodatage
+    http_status: Code HTTP
+    http_message: Message d'erreur exact
+    exceptions: Exceptions
+    exception_class: Classe
+    exception_message: Message
+    exception_code: Code
+    exception_location: Levée à
+    stack_trace: Trace d'exécution
+    request: Requête
+    request_method: Méthode HTTP
+    request_url: URL
+    request_query: Paramètres de requête
+    request_body: Corps de requête
+    request_attributes: Attributs de route
+    request_files: Fichiers envoyés
+    request_headers: En-têtes
+    client_ip: Adresse IP
+    user_agent: User agent
+    routing: Routage
+    route_name: Nom de route
+    controller: Contrôleur
+    environment: Contexte d'exécution
+    app_env: Environnement applicatif
+    php_version: Version PHP
+    symfony_version: Version Symfony
+    locale: Locale
+    user_id: Identifiant utilisateur
+    roles: Rôles
+    frame_args: Arguments
+    cause: Cause précédente
+  actions:
+    home: 'Retour à l''accueil'
+    back: 'Revenir à la page précédente'
+    retry: Réessayer
+    login: 'Se connecter'
+  codes:
+    '400':
+      title: 'Requête impossible à traiter'
+      message: 'Les informations envoyées n''ont pas pu être comprises. Vous pouvez revenir en arrière, ou retourner à l''accueil.'
+    '401':
+      title: 'Connexion nécessaire'
+      message: 'Connectez-vous pour continuer.'
+    '403':
+      title: 'Accès non autorisé'
+      message: 'Vous n''êtes pas autorisé à ouvrir cette page.'
+    '404':
+      title: 'Page introuvable'
+      message: 'Cette page n''existe pas, ou elle n''est plus disponible.'
+    '405':
+      title: 'Action indisponible'
+      message: 'Cette page ne peut pas être ouverte de cette façon.'
+    '408':
+      title: 'La requête a pris trop de temps'
+      message: 'L''attente a été trop longue. Vous pouvez réessayer.'
+    '409':
+      title: 'Action impossible pour le moment'
+      message: 'Quelque chose a changé entre-temps. Revenez en arrière, puis recommencez.'
+    '413':
+      title: 'Contenu trop volumineux'
+      message: 'Ce que vous avez envoyé est trop volumineux. Revenez en arrière et envoyez un contenu plus léger.'
+    '418':
+      title: 'Rien à afficher ici'
+      message: 'Cette requête n''a rien donné d''utile.'
+    '422':
+      title: 'Informations non acceptées'
+      message: 'Les informations envoyées n''ont pas pu être acceptées. Revenez en arrière, vérifiez-les, puis recommencez.'
+    '429':
+      title: 'Trop de tentatives'
+      message: 'Patientez un moment avant de recommencer.'
+    '500':
+      title: 'Un problème est survenu'
+      message: 'Un problème inattendu est survenu. Vous pouvez réessayer dans un instant.'
+    '501':
+      title: 'Fonction indisponible'
+      message: 'Cette action n''est pas disponible.'
+    '502':
+      title: 'Service injoignable'
+      message: 'Le service est momentanément injoignable. Vous pouvez réessayer dans un instant.'
+    '503':
+      title: 'Service momentanément indisponible'
+      message: 'Le service est momentanément indisponible. Vous pouvez réessayer dans un instant.'
+    '504':
+      title: 'Délai dépassé'
+      message: 'Le service a mis trop de temps à répondre. Vous pouvez réessayer dans un instant.'
+  fallback:
+    client:
+      title: 'Requête non acceptée'
+      message: 'La requête n''a pas pu aboutir. Vous pouvez revenir en arrière, ou retourner à l''accueil.'
+    server:
+      title: 'Un problème est survenu'
+      message: 'La requête n''a pas pu aboutir. Vous pouvez réessayer dans un instant.'

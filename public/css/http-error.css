@@ -1,0 +1,75 @@
+.http-error-page__brand {
+    user-select: none;
+}
+
+.http-error-page {
+    min-height: calc(100vh - 6rem);
+    display: flex;
+    align-items: center;
+}
+
+.http-error-page__card {
+    max-width: 36rem;
+    width: 100%;
+}
+
+.http-error-page__icon {
+    font-size: 2.5rem;
+    color: var(--bs-secondary-color);
+}
+
+.http-error-page__code {
+    font-size: 2.75rem;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: var(--bs-primary);
+}
+
+.http-error-page__reference-value {
+    user-select: all;
+}
+
+.http-error-page--with-diagnostic {
+    max-width: 72rem;
+    align-items: flex-start;
+    padding-top: 1.5rem;
+    padding-bottom: 2rem;
+}
+
+.http-error-diagnostic {
+    width: 100%;
+}
+
+.http-error-diagnostic__trace-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.http-error-diagnostic__frame {
+    margin: 0;
+    padding: 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    border-radius: 0.375rem;
+    background: var(--bs-tertiary-bg);
+    border: 1px solid var(--bs-border-color);
+    white-space: pre-wrap;
+    overflow-x: auto;
+}
+
+.http-error-diagnostic__frame--app {
+    border-color: var(--bs-primary);
+}
+
+.http-error-diagnostic__json-block pre {
+    margin: 0;
+    padding: 0.75rem;
+    font-size: 0.8125rem;
+    border-radius: 0.375rem;
+    background: var(--bs-tertiary-bg);
+    border: 1px solid var(--bs-border-color);
+    white-space: pre-wrap;
+    overflow-x: auto;
+}

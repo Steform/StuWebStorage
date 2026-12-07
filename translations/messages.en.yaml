@@ -1417,3 +1417,100 @@ maintenance:
     message_placeholder: 'Example: scheduled maintenance tonight from 10 PM to midnight.'
     message_help: 'Optional. Displayed on the home page while maintenance is active.'
     save: 'Save maintenance settings'
+http_error:
+  reference_label: Reference
+  diagnostic:
+    title: Administrator diagnostic
+    error_id: Error ID
+    occurred_at: Occurred at
+    http_status: HTTP status
+    http_message: Exact error message
+    exceptions: Exceptions
+    exception_class: Class
+    exception_message: Message
+    exception_code: Code
+    exception_location: Thrown at
+    stack_trace: Stack trace
+    request: Request
+    request_method: HTTP method
+    request_url: URL
+    request_query: Query parameters
+    request_body: Request body
+    request_attributes: Route attributes
+    request_files: Uploaded files
+    request_headers: Headers
+    client_ip: Client IP
+    user_agent: User agent
+    routing: Routing
+    route_name: Route name
+    controller: Controller
+    environment: Execution context
+    app_env: Application environment
+    php_version: PHP version
+    symfony_version: Symfony version
+    locale: Locale
+    user_id: User ID
+    roles: Roles
+    frame_args: Arguments
+    cause: Previous cause
+  actions:
+    home: 'Back to home'
+    back: 'Go back'
+    retry: 'Try again'
+    login: 'Sign in'
+  codes:
+    '400':
+      title: 'This request could not be processed'
+      message: 'The information sent could not be understood. You can go back, or return to the home page.'
+    '401':
+      title: 'Sign-in required'
+      message: 'You need to sign in before continuing.'
+    '403':
+      title: 'Access not allowed'
+      message: 'You are not allowed to open this page.'
+    '404':
+      title: 'Page not found'
+      message: 'This page does not exist, or it is no longer available.'
+    '405':
+      title: 'This action is not available'
+      message: 'This page cannot be opened that way.'
+    '408':
+      title: 'The request took too long'
+      message: 'The wait was too long. You can try again.'
+    '409':
+      title: 'This action could not be completed'
+      message: 'Something else changed at the same time. Go back and start again.'
+    '413':
+      title: 'This content is too large'
+      message: 'What you sent is too large to be accepted. Go back and send something smaller.'
+    '418':
+      title: 'Nothing to show here'
+      message: 'This request did not return anything useful.'
+    '422':
+      title: 'Information not accepted'
+      message: 'The information sent could not be accepted. Go back, check it, and start again.'
+    '429':
+      title: 'Too many attempts'
+      message: 'Please wait a moment before trying this again.'
+    '500':
+      title: 'Something went wrong'
+      message: 'An unexpected problem occurred. You can try again in a moment.'
+    '501':
+      title: 'This feature is not available'
+      message: 'This action is not available.'
+    '502':
+      title: 'The service cannot be reached'
+      message: 'The service is temporarily unreachable. You can try again in a moment.'
+    '503':
+      title: 'The service is temporarily unavailable'
+      message: 'The service is temporarily unavailable. You can try again in a moment.'
+    '504':
+      title: 'The wait was too long'
+      message: 'The service took too long to answer. You can try again in a moment.'
+  fallback:
+    client:
+      title: 'This request was not accepted'
+      message: 'The request could not be completed. You can go back, or return to the home page.'
+    server:
+      title: 'Something went wrong'
+      message: 'The request could not be completed. You can try again in a moment.'

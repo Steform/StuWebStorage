@@ -37,6 +37,7 @@ final class DownloadHttpErrorLoggerTest extends TestCase
         $record = $recording->records[0];
         self::assertSame(LogLevel::WARNING, $record['level']);
         self::assertStringContainsString('download.http download.http.response status=403', $record['message']);
+        self::assertStringContainsString('error_body=grant_invalid', $record['message']);
         self::assertSame('download_delivery_file', $record['context']['route']);
         self::assertSame(403, $record['context']['http_status']);
         self::assertSame('grant_invalid', $record['context']['error_body']);
@@ -59,6 +60,7 @@ final class DownloadHttpErrorLoggerTest extends TestCase
 
         self::assertSame(LogLevel::ERROR, $recording->records[0]['level']);
         self::assertSame(LogLevel::ERROR, $recording->records[1]['level']);
+        self::assertStringContainsString('exception_class=RuntimeException', $recording->records[0]['message']);
         self::assertSame('RuntimeException', $recording->records[0]['context']['exception_class']);
         self::assertSame('storage unreadable', $recording->records[0]['context']['exception_message']);
     }

@@ -23,6 +23,7 @@ Référence technique d’audit (mission Centre des opérations, livrables E0–
 | **DB-LONGOPS** | [EPIC-DB-LONGOPS-mysql-gone-away.md](./EPIC-DB-LONGOPS-mysql-gone-away.md) | Connexion MySQL longues opérations |
 | **PERM** | [EPIC-PERM-droits-runtime.md](./EPIC-PERM-droits-runtime.md) | Droits `var/` runtime |
 | **TXT-CREATE** | [EPIC-TXT-CREATE-nouveau-fichier-texte.md](./EPIC-TXT-CREATE-nouveau-fichier-texte.md) | **Proposé.** Menu Action → modale nom → fichier `.txt` vide chiffré (Famille A) |
+| **HTTP-ERR** | [EPIC-HTTP-ERR-pages-erreur.md](./EPIC-HTTP-ERR-pages-erreur.md) | **Proposé.** Pages d’erreur HTTP centralisées : message public sans détail technique, diagnostic complet `ROLE_ADMIN`, secrets masqués (US-01 … US-07) |
 
 ## Mission Centre des opérations — clôture documentaire
 

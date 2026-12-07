@@ -1,0 +1,103 @@
+<section class="http-error-diagnostic card border-0 shadow-sm mx-auto mt-4" data-http-error-diagnostic>
+    <div class="card-header bg-body-tertiary">
+        <h2 class="h5 mb-0">{{ diagnostic_labels.title }}</h2>
+    </div>
+    <div class="card-body">
+        <dl class="row http-error-diagnostic__meta mb-4">
+            <dt class="col-sm-3">{{ diagnostic_labels.error_id }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.error_id }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.occurred_at }}</dt>
+            <dd class="col-sm-9">
+                <code>{{ diagnostic.occurred_at.display }}</code>
+                <span class="text-body-secondary">({{ diagnostic.occurred_at.timezone }})</span>
+            </dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.http_status }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.http.status_code }} {{ diagnostic.http.status_text }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.http_message }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.http.message }}</code></dd>
+        </dl>
+
+        <h3 class="h6">{{ diagnostic_labels.exceptions }}</h3>
+        {% for exception in diagnostic.exceptions %}
+            <article class="http-error-diagnostic__exception mb-4">
+                {% if not loop.first %}
+                    <p class="text-body-secondary small mb-2">{{ diagnostic_labels.cause }}</p>
+                {% endif %}
+                <dl class="row mb-2">
+                    <dt class="col-sm-3">{{ diagnostic_labels.exception_class }}</dt>
+                    <dd class="col-sm-9"><code>{{ exception.class }}</code></dd>
+                    <dt class="col-sm-3">{{ diagnostic_labels.exception_message }}</dt>
+                    <dd class="col-sm-9"><code>{{ exception.message }}</code></dd>
+                    <dt class="col-sm-3">{{ diagnostic_labels.exception_code }}</dt>
+                    <dd class="col-sm-9"><code>{{ exception.code }}</code></dd>
+                    <dt class="col-sm-3">{{ diagnostic_labels.exception_location }}</dt>
+                    <dd class="col-sm-9"><code>{{ exception.file }}:{{ exception.line }}</code></dd>
+                </dl>
+                <h4 class="h6">{{ diagnostic_labels.stack_trace }}</h4>
+                <div class="http-error-diagnostic__trace-list">
+                    {% for frame in exception.frames %}
+                        <pre class="http-error-diagnostic__frame{% if frame.is_app %} http-error-diagnostic__frame--app{% endif %}"><span class="http-error-diagnostic__frame-head">#{{ frame.index }} {{ frame.class }}{{ frame.type }}{{ frame.function }}()
+{{ frame.file }}:{{ frame.line }}</span>{% if frame.args is not empty %}
+{{ diagnostic_labels.frame_args }}: {{ frame.args|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES')) }}{% endif %}</pre>
+                    {% endfor %}
+                </div>
+            </article>
+        {% endfor %}
+
+        <h3 class="h6 mt-4">{{ diagnostic_labels.request }}</h3>
+        <dl class="row">
+            <dt class="col-sm-3">{{ diagnostic_labels.request_method }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.request.method }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.request_url }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.request.url }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.client_ip }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.request.client_ip }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.user_agent }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.request.user_agent }}</code></dd>
+        </dl>
+        <div class="http-error-diagnostic__json-block">
+            <p class="small text-body-secondary mb-1">{{ diagnostic_labels.request_query }}</p>
+            <pre>{{ diagnostic.request.query|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES')) }}</pre>
+        </div>
+        <div class="http-error-diagnostic__json-block">
+            <p class="small text-body-secondary mb-1">{{ diagnostic_labels.request_body }}</p>
+            <pre>{{ diagnostic.request.body|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES')) }}</pre>
+        </div>
+        <div class="http-error-diagnostic__json-block">
+            <p class="small text-body-secondary mb-1">{{ diagnostic_labels.request_attributes }}</p>
+            <pre>{{ diagnostic.request.attributes|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES')) }}</pre>
+        </div>
+        <div class="http-error-diagnostic__json-block">
+            <p class="small text-body-secondary mb-1">{{ diagnostic_labels.request_files }}</p>
+            <pre>{{ diagnostic.request.files|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES')) }}</pre>
+        </div>
+        <div class="http-error-diagnostic__json-block">
+            <p class="small text-body-secondary mb-1">{{ diagnostic_labels.request_headers }}</p>
+            <pre>{{ diagnostic.request.headers|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES')) }}</pre>
+        </div>
+
+        <h3 class="h6 mt-4">{{ diagnostic_labels.routing }}</h3>
+        <dl class="row mb-0">
+            <dt class="col-sm-3">{{ diagnostic_labels.route_name }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.routing.route }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.controller }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.routing.controller }}</code></dd>
+        </dl>
+
+        <h3 class="h6 mt-4">{{ diagnostic_labels.environment }}</h3>
+        <dl class="row mb-0">
+            <dt class="col-sm-3">{{ diagnostic_labels.app_env }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.environment.app_env }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.php_version }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.environment.php_version }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.symfony_version }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.environment.symfony_version }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.locale }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.environment.locale }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.user_id }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.environment.user_id ?? '—' }}</code></dd>
+            <dt class="col-sm-3">{{ diagnostic_labels.roles }}</dt>
+            <dd class="col-sm-9"><code>{{ diagnostic.environment.roles|join(', ') }}</code></dd>
+        </dl>
+    </div>
+</section>

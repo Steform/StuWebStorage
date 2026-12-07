@@ -8,3 +8,10 @@ services:
 
   App\Tests\Stub\TestUserProvider:
     public: true
+
+  App\Tests\Stub\HttpErrorProbeController:
+    public: true
+    tags: ['controller.service_arguments']
+
+  App\Service\Http\HttpErrorRenderGuard:
+    public: true

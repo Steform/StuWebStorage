@@ -1,5 +1,7 @@
 framework:
   secret: '%env(APP_SECRET)%'
+  # Public HTTP error pages (EPIC-HTTP-ERR US-01).
+  error_controller: App\Controller\HttpErrorController::show
   http_method_override: false
   handle_all_throwables: true
   default_locale: en

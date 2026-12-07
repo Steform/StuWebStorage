@@ -1,0 +1,4 @@
+when@test:
+    test_http_error_probe_controller:
+        resource: ../../tests/Stub/HttpErrorProbeController.php
+        type: attribute

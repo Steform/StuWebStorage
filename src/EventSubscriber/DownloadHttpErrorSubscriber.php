@@ -139,10 +139,10 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
             $this->requestContext($request, $this->safeBodySnippet($response instanceof StreamedResponse ? null : $response->getContent())),
         );
         // #region agent log
-        if ($status >= 500) {
+        if ($status >= 500 || (string) $request->attributes->get('_download_error_code', '') === 'storage_unreadable') {
             $line = json_encode([
                 'sessionId' => '0d4a6f',
-                'runId' => 'pre-fix',
+                'runId' => 'post-fix',
                 'hypothesisId' => 'A',
                 'location' => 'DownloadHttpErrorSubscriber.php:onKernelResponse',
                 'message' => 'download 5xx response',
@@ -205,11 +205,16 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
     private function requestContext(Request $request, ?string $bodySnippet): array
     {
         $context = [
+            'error_code' => (string) $request->attributes->get('_download_error_code', ''),
             'route' => (string) $request->attributes->get('_route', ''),
             'method' => $request->getMethod(),
             'path' => $request->getPathInfo(),
             'request_id' => (string) $request->attributes->get('request_id', ''),
         ];
+        $httpErrorId = $request->attributes->get(HttpErrorLoggingSubscriber::REQUEST_ID_ATTRIBUTE);
+        if (is_string($httpErrorId) && $httpErrorId !== '') {
+            $context['http_error_id'] = $httpErrorId;
+        }
         $id = $request->attributes->get('id');
         if (is_numeric($id)) {
             $context['resource_id'] = (int) $id;

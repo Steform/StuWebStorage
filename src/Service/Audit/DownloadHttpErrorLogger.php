@@ -46,7 +46,7 @@ final class DownloadHttpErrorLogger
             $payload['exception_message'] = mb_substr($exception->getMessage(), 0, 400);
         }
 
-        $message = sprintf('download.http %s status=%d', $event, $httpStatus);
+        $message = $this->formatMessage($event, $httpStatus, $payload);
         if ($httpStatus >= 500 || $event === 'download.http.stream_failed') {
             $this->logger->error($message, $payload);
 
@@ -54,6 +54,28 @@ final class DownloadHttpErrorLogger
         }
 
         $this->logger->warning($message, $payload);
+    }
+
+    /**
+     * @brief Build a short message that stays readable when the JSON context is truncated.
+     * @param string $event Event name.
+     * @param int $httpStatus HTTP status.
+     * @param array<string, mixed> $payload Sanitized context.
+     * @return string
+     * @date 2026-12-06
+     * @author Stephane H.
+     */
+    private function formatMessage(string $event, int $httpStatus, array $payload): string
+    {
+        $parts = [sprintf('download.http %s status=%d', $event, $httpStatus)];
+        foreach (['error_code', 'error_body', 'resource_id', 'storage_empty', 'storage_exists', 'storage_readable', 'exception_class'] as $key) {
+            if (!array_key_exists($key, $payload) || $payload[$key] === null || $payload[$key] === '') {
+                continue;
+            }
+            $parts[] = $key.'='.(string) $payload[$key];
+        }
+
+        return implode(' ', $parts);
     }
 
     /**

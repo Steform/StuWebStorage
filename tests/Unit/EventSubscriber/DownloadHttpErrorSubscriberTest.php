@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\EventSubscriber;
 
 use App\EventSubscriber\DownloadHttpErrorSubscriber;
+use App\EventSubscriber\HttpErrorLoggingSubscriber;
 use App\Service\Audit\DownloadHttpErrorLogger;
 use App\Tests\Unit\Service\Audit\DownloadRecordingLogger;
 use PHPUnit\Framework\TestCase;
@@ -116,5 +117,29 @@ final class DownloadHttpErrorSubscriberTest extends TestCase
         self::assertCount(1, $recording->records);
         self::assertSame('download.http.exception', $recording->records[0]['context']['event']);
         self::assertSame(403, $recording->records[0]['context']['http_status']);
+    }
+
+    /**
+     * @brief Download logs include the centralized HTTP error id when both fire on the same request.
+     * @return void
+     * @date 2026-12-06
+     * @author Stephane H.
+     */
+    public function testExceptionLogIncludesHttpErrorIdFromRequest(): void
+    {
+        $recording = new DownloadRecordingLogger();
+        $subscriber = new DownloadHttpErrorSubscriber(new DownloadHttpErrorLogger($recording));
+        $request = Request::create('/dl/file/9');
+        $request->attributes->set('_route', 'download_delivery_file');
+        $request->attributes->set(HttpErrorLoggingSubscriber::REQUEST_ID_ATTRIBUTE, '0123456789abcdef0123456789abcdef');
+
+        $subscriber->onKernelException(new ExceptionEvent(
+            $this->createMock(HttpKernelInterface::class),
+            $request,
+            HttpKernelInterface::MAIN_REQUEST,
+            new AccessDeniedHttpException(),
+        ));
+
+        self::assertSame('0123456789abcdef0123456789abcdef', $recording->records[0]['context']['http_error_id']);
     }
 }

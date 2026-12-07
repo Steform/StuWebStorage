@@ -44,7 +44,7 @@ final class JsonApiPermissionErrorContractTest extends TestCase
         $subscriber = $this->readSource('src/EventSubscriber/JsonApiExceptionSubscriber.php');
         self::assertStringContainsString('KernelEvents::EXCEPTION', $subscriber);
         self::assertStringContainsString('RuntimePermissionFailure::FLASH_KEY', $subscriber);
-        self::assertStringContainsString('files.upload.xhr_server_error', $subscriber);
+        self::assertStringContainsString('HttpErrorJsonResponder', $subscriber);
         self::assertStringContainsString('wantsJson', $subscriber);
 
         $controller = $this->readSource('src/Controller/FilesController.php');

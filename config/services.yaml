@@ -143,6 +143,14 @@ services:
       $defaultTheme: '%app.default_theme%'
       $fallbackTheme: '%app.fallback_theme%'
 
+  App\Service\Http\HttpErrorDiagnostics:
+    arguments:
+      $kernelEnvironment: '%kernel.environment%'
+
+  App\Service\Http\HttpErrorCriticalFallback:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+
   App\Service\Admin\RoleGovernanceService:
     arguments:
       $allowedRoles: '%app.allowed_assignable_roles%'

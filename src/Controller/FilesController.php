@@ -4223,6 +4223,17 @@ class FilesController extends AbstractController
             return $this->extractJsonOrRedirect($request, $this->translator, 'files.flash.not_found', 403);
         }
 
+        $storagePath = $sharedFile->getStoragePath();
+        if ($storagePath === '' || !is_readable($storagePath)) {
+            $request->attributes->set('_download_error_code', 'storage_unreadable');
+            $request->attributes->set('_download_storage_empty', $storagePath === '' ? 1 : 0);
+            $request->attributes->set('_download_storage_exists', $storagePath !== '' && @file_exists($storagePath) ? 1 : 0);
+            $request->attributes->set('_download_storage_readable', 0);
+            $request->attributes->set('_download_storage_path_len', strlen($storagePath));
+
+            return $this->extractJsonOrRedirect($request, $this->translator, 'files.flash.download_failed', 404);
+        }
+
         $fileId = (int) ($sharedFile->getId() ?? 0);
         $resource = new FileDownloadResource($sharedFile, $this->encryptedRangeReader);
         $grant = $this->downloadGrantService->mint(

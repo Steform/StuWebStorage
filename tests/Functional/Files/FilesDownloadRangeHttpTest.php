@@ -48,5 +48,10 @@ final class FilesDownloadRangeHttpTest extends TestCase
         self::assertStringContainsString('rangeStreamResponder->respond', $delivery);
         self::assertStringContainsString('download.legacy_unsupported', $delivery);
         self::assertStringContainsString('HTTP_UNSUPPORTED_MEDIA_TYPE', $delivery);
+        self::assertMatchesRegularExpression(
+            '/function issueDownloadToken.*?is_readable\(\$storagePath\).*?downloadGrantService->mint/s',
+            $files,
+        );
+        self::assertStringContainsString("return new Response('storage_unreadable', Response::HTTP_NOT_FOUND)", $delivery);
     }
 }

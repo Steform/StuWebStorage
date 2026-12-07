@@ -5,6 +5,7 @@ monolog:
         - cv_experience_admin
         - upload
         - download
+        - http_error
 
 when@dev:
     monolog:
@@ -13,7 +14,7 @@ when@dev:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
                 level: debug
-                channels: ["!event"]
+                channels: ["!event", "!http_error"]
             cv_experience_admin:
                 type: stream
                 path: "%kernel.logs_dir%/cv_experience_admin_%kernel.environment%.log"
@@ -24,6 +25,11 @@ when@dev:
                 path: "%kernel.logs_dir%/bug_report_%kernel.environment%.log"
                 level: info
                 channels: ["bug_report"]
+            http_error:
+                type: stream
+                path: "%kernel.logs_dir%/http_error_%kernel.environment%.log"
+                level: info
+                channels: ["http_error"]
             console:
                 type: console
                 process_psr_3_messages: false
@@ -37,7 +43,7 @@ when@test:
                 action_level: error
                 handler: nested
                 excluded_http_codes: [404, 405]
-                channels: ["!event"]
+                channels: ["!event", "!http_error"]
             nested:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
@@ -47,6 +53,11 @@ when@test:
                 path: "%kernel.logs_dir%/bug_report_%kernel.environment%.log"
                 level: info
                 channels: ["bug_report"]
+            http_error:
+                type: stream
+                path: "%kernel.logs_dir%/http_error_%kernel.environment%.log"
+                level: info
+                channels: ["http_error"]
 
 when@prod:
     monolog:
@@ -55,7 +66,7 @@ when@prod:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
                 level: error
-                channels: ["!event", "!deprecation", "!upload", "!download"]
+                channels: ["!event", "!deprecation", "!upload", "!download", "!http_error"]
             upload:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
@@ -71,6 +82,11 @@ when@prod:
                 path: "%kernel.logs_dir%/bug_report_%kernel.environment%.log"
                 level: info
                 channels: ["bug_report"]
+            http_error:
+                type: stream
+                path: "%kernel.logs_dir%/http_error_%kernel.environment%.log"
+                level: info
+                channels: ["http_error"]
             console:
                 type: console
                 process_psr_3_messages: false

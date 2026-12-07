@@ -38,7 +38,7 @@ final class DownloadHttpErrorLogContractTest extends TestCase
     {
         $yaml = $this->readSource('config/packages/monolog.yaml');
         self::assertStringContainsString('- download', $yaml);
-        self::assertStringContainsString('channels: ["!event", "!deprecation", "!upload", "!download"]', $yaml);
+        self::assertStringContainsString('channels: ["!event", "!deprecation", "!upload", "!download", "!http_error"]', $yaml);
         self::assertMatchesRegularExpression(
             '/download:\s*\n\s*type: stream\s*\n\s*path: "%kernel.logs_dir%\/%kernel.environment%.log"\s*\n\s*level: warning\s*\n\s*channels: \["download"\]/',
             $yaml,

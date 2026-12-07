@@ -474,7 +474,7 @@ class PublicDownloadController
                 'timestamp' => (int) round(microtime(true) * 1000),
             ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
             // #endregion
-            return new Response('', Response::HTTP_INTERNAL_SERVER_ERROR);
+            return new Response('storage_unreadable', Response::HTTP_NOT_FOUND);
         }
 
         $fileId = (int) ($sharedFile->getId() ?? 0);
