@@ -30,6 +30,7 @@ final class SharedFileContentUpdateService
     public function __construct(
         private readonly FileEncryptionService $fileEncryptionService,
         private readonly UserStorageQuotaService $userStorageQuotaService,
+        private readonly PlaintextScratchDirectory $plaintextScratchDirectory,
         private readonly int $maxTextEditBytes = 20971520,
     ) {
     }
@@ -45,6 +46,9 @@ final class SharedFileContentUpdateService
      */
     public function saveContent(SharedFile $sharedFile, string $utf8Content, int $ownerUserId): int
     {
+        if ($sharedFile->isZk01()) {
+            throw new RuntimeException('zk.server_blind');
+        }
         $extension = strtolower($sharedFile->getFileExtension());
         if (!\in_array($extension, self::EDITABLE_TEXT_EXTENSIONS, true)) {
             throw new RuntimeException(self::EXCEPTION_EXTENSION_NOT_ALLOWED);
@@ -78,8 +82,9 @@ final class SharedFileContentUpdateService
             throw new RuntimeException(self::EXCEPTION_STORAGE_UNREADABLE);
         }
 
-        $tmpPlain = tempnam(sys_get_temp_dir(), 'sws_txt_edit_');
-        if ($tmpPlain === false) {
+        try {
+            $tmpPlain = $this->plaintextScratchDirectory->createFile('sws_txt_edit_');
+        } catch (RuntimeException) {
             throw new RuntimeException(self::EXCEPTION_STORAGE_FAILED);
         }
 
@@ -90,13 +95,17 @@ final class SharedFileContentUpdateService
                 throw new RuntimeException(self::EXCEPTION_STORAGE_FAILED);
             }
 
-            $encrypted = $this->fileEncryptionService->encryptPlainFileToV2Storage($tmpPlain, $tmpEncrypted);
+            $encrypted = $this->fileEncryptionService->encryptPlainFileToV3Storage($tmpPlain, $tmpEncrypted);
             $plainLen = (int) $encrypted['plain_total'];
             if ($plainLen !== $newByteSize) {
                 throw new RuntimeException(self::EXCEPTION_STORAGE_FAILED);
             }
 
             if (!@rename($tmpEncrypted, $storagePath)) {
+                throw new RuntimeException(self::EXCEPTION_STORAGE_FAILED);
+            }
+            $tmpIndex = $tmpEncrypted.V3SegmentIndexService::INDEX_EXTENSION;
+            if (is_file($tmpIndex) && !@rename($tmpIndex, $storagePath.V3SegmentIndexService::INDEX_EXTENSION)) {
                 throw new RuntimeException(self::EXCEPTION_STORAGE_FAILED);
             }
 
@@ -109,6 +118,8 @@ final class SharedFileContentUpdateService
             }
             if (is_file($tmpEncrypted)) {
                 @unlink($tmpEncrypted);
+                @unlink($tmpEncrypted.V3SegmentIndexService::INDEX_EXTENSION);
+                @unlink($tmpEncrypted.V3SegmentIndexService::INDEX_EXTENSION.'.tmp');
             }
         }
 

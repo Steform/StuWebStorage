@@ -21,8 +21,11 @@ use App\Service\Share\FolderShareAuthorizationService;
 use App\Service\Share\PublicDownloadTotpService;
 use App\Service\Share\PublicLandingAccessService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -33,6 +36,7 @@ use Symfony\Component\Routing\Attribute\Route;
  */
 final class DownloadDeliveryController extends AbstractController
 {
+    private const HOLDER_COOKIE = 'DLHOLD';
     /**
      * @brief Construct delivery controller.
      * @date 2026-11-02
@@ -66,23 +70,6 @@ final class DownloadDeliveryController extends AbstractController
     {
         $this->releaseSessionLock();
 
-        // #region agent log
-        $this->writeDownloadDebugLog([
-            'sessionId' => '0d4a6f',
-            'runId' => 'pre-fix',
-            'hypothesisId' => 'A',
-            'location' => 'DownloadDeliveryController.php:deliverFile',
-            'message' => 'deliverFile entered',
-            'data' => [
-                'id' => $id,
-                'method' => $request->getMethod(),
-                'hasRange' => $request->headers->has('Range'),
-                'hasGrant' => $this->downloadGrantService->extractRawFromRequest($request) !== '',
-            ],
-            'timestamp' => (int) round(microtime(true) * 1000),
-        ]);
-        // #endregion
-
         $inspection = $this->downloadGrantService->inspect(
             $this->downloadGrantService->extractRawFromRequest($request),
             null,
@@ -107,23 +94,11 @@ final class DownloadDeliveryController extends AbstractController
             $resource->getStrongEtag(),
             fn (): bool => $this->authorizeFileGrant($grant, $sharedFile),
             $this->downloadGrantService->now(),
+            Response::HTTP_FORBIDDEN,
+            $this->presentedHolder($request, (string) $grant['jti']),
+            true,
         );
         if (!$decision->allowed) {
-            // #region agent log
-            $this->writeDownloadDebugLog([
-                'sessionId' => '0d4a6f',
-                'runId' => 'pre-fix',
-                'hypothesisId' => 'E',
-                'location' => 'DownloadDeliveryController.php:deliverFile',
-                'message' => 'lease denied',
-                'data' => [
-                    'id' => $id,
-                    'httpStatus' => $decision->httpStatus,
-                    'errorCode' => $decision->errorCode,
-                ],
-                'timestamp' => (int) round(microtime(true) * 1000),
-            ]);
-            // #endregion
             if ($decision->errorCode !== null) {
                 return $this->rejectGrant($decision->errorCode, $decision->httpStatus, $grant);
             }
@@ -164,32 +139,18 @@ final class DownloadDeliveryController extends AbstractController
                     ],
                 ],
             );
-            // #region agent log
-            $this->writeDownloadDebugLog([
-                'sessionId' => '0d4a6f',
-                'runId' => 'post-fix',
-                'hypothesisId' => 'A',
-                'location' => 'DownloadDeliveryController.php:deliverFile',
-                'message' => 'storage unreadable mapped to 404',
-                'data' => [
-                    'id' => $id,
-                    'pathEmpty' => $pathEmpty,
-                    'pathLen' => $pathLen,
-                    'pathTail' => $pathLen > 0 ? substr($path, max(0, $pathLen - 80)) : '',
-                    'exists' => $exists,
-                    'readable' => $readable,
-                    'isFile' => !$pathEmpty && @is_file($path),
-                    'isDir' => !$pathEmpty && @is_dir($path),
-                    'dirExists' => $dir !== '' && @is_dir($dir),
-                    'dirReadable' => $dir !== '' && @is_readable($dir),
-                    'perms' => $exists ? substr(sprintf('%o', (int) @fileperms($path)), -4) : '',
-                    'byteSize' => $sharedFile->getByteSize(),
-                    'ownerUserId' => $sharedFile->getOwnerUserId(),
-                ],
-                'timestamp' => (int) round(microtime(true) * 1000),
-            ]);
-            // #endregion
             return new Response('storage_unreadable', Response::HTTP_NOT_FOUND);
+        }
+        $magic = file_get_contents($path, false, null, 0, 4);
+        if ($magic === 'ZK01') {
+            if (!$this->sharedFileRepository->hasZkOwnerWrap($id)) {
+                return new Response('zk.key_missing', Response::HTTP_CONFLICT);
+            }
+            $response = new BinaryFileResponse($path);
+            $response->headers->set('X-Stuweb-Storage-Format', 'ZK01');
+            $response->setContentDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT, $sharedFile->getOriginalFileName());
+
+            return $this->withHolderCookie($response, $request, (string) $grant['jti'], $decision->holder);
         }
         if (!$this->encryptedRangeReader->supportsRanges($path)) {
             return new Response('download.legacy_unsupported', Response::HTTP_UNSUPPORTED_MEDIA_TYPE);
@@ -207,24 +168,7 @@ final class DownloadDeliveryController extends AbstractController
             ],
         ]);
 
-        // #region agent log
-        $this->writeDownloadDebugLog([
-            'sessionId' => '0d4a6f',
-            'runId' => 'pre-fix',
-            'hypothesisId' => 'C',
-            'location' => 'DownloadDeliveryController.php:deliverFile',
-            'message' => 'respond returned',
-            'data' => [
-                'id' => $id,
-                'status' => $response->getStatusCode(),
-                'supportsRanges' => $resource->supportsRanges(),
-                'byteSize' => $sharedFile->getByteSize(),
-            ],
-            'timestamp' => (int) round(microtime(true) * 1000),
-        ]);
-        // #endregion
-
-        return $response;
+        return $this->withHolderCookie($response, $request, (string) $grant['jti'], $decision->holder);
     }
 
     /**
@@ -333,6 +277,8 @@ final class DownloadDeliveryController extends AbstractController
             },
             $now,
             Response::HTTP_GONE,
+            $this->presentedHolder($request, (string) $grant['jti']),
+            true,
         );
         if (!$decision->allowed) {
             if ($decision->errorCode !== null) {
@@ -363,7 +309,7 @@ final class DownloadDeliveryController extends AbstractController
 
         $downloadId = $this->downloadDiagnosticLogger->newDownloadId();
 
-        return $this->rangeStreamResponder->respond($request, $resource, [
+        return $this->withHolderCookie($this->rangeStreamResponder->respond($request, $resource, [
             'downloadId' => $downloadId,
             'actorType' => $grant['actorType'],
             'bytesTotal' => $resource->getSize(),
@@ -372,7 +318,79 @@ final class DownloadDeliveryController extends AbstractController
                 'archive_token' => $token,
                 'jti' => (string) ($grant['jti'] ?? ''),
             ],
-        ]);
+        ]), $request, (string) $grant['jti'], $decision->holder);
+    }
+
+    /**
+     * @brief Holder secret already stored for this grant, if the browser sent it.
+     * @param Request $request HTTP request.
+     * @param string $jti Grant identifier.
+     * @return string Empty when this jti has no DLHOLD pair.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    private function presentedHolder(Request $request, string $jti): string
+    {
+        $raw = $request->cookies->get(self::HOLDER_COOKIE);
+        if (!is_string($raw) || $raw === '') {
+            return '';
+        }
+        foreach (explode('~', $raw) as $pair) {
+            $parts = explode('.', $pair, 2);
+            if (count($parts) === 2 && strlen($parts[0]) === strlen($jti) && hash_equals($jti, $parts[0])) {
+                return $parts[1];
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * @brief Remember the holder secret for later Range requests on this browser.
+     * @param Response $response Delivery response.
+     * @param Request $request HTTP request.
+     * @param string $jti Grant identifier.
+     * @param string|null $holder Secret issued for this lease.
+     * @return Response
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    private function withHolderCookie(Response $response, Request $request, string $jti, ?string $holder): Response
+    {
+        if ($holder === null || $holder === '' || $jti === '') {
+            return $response;
+        }
+        $pairs = [];
+        $raw = $request->cookies->get(self::HOLDER_COOKIE);
+        if (is_string($raw) && $raw !== '') {
+            foreach (explode('~', $raw) as $pair) {
+                $parts = explode('.', $pair, 2);
+                if (count($parts) === 2 && $parts[0] !== '' && $parts[1] !== '') {
+                    $pairs[$parts[0]] = $parts[1];
+                }
+            }
+        }
+        $pairs[$jti] = $holder;
+        if (count($pairs) > 8) {
+            $pairs = array_slice($pairs, -8, 8, true);
+        }
+        $encoded = [];
+        foreach ($pairs as $id => $secret) {
+            $encoded[] = $id.'.'.$secret;
+        }
+        $response->headers->setCookie(new Cookie(
+            self::HOLDER_COOKIE,
+            implode('~', $encoded),
+            time() + 1468800,
+            '/dl',
+            null,
+            $request->isSecure(),
+            true,
+            false,
+            Cookie::SAMESITE_LAX,
+        ));
+
+        return $response;
     }
 
     /**
@@ -508,19 +526,5 @@ final class DownloadDeliveryController extends AbstractController
         }
 
         return $this->folderShareAuthorizationService->canAccessFileViaFriends($sharedFile, $requesterId);
-    }
-
-    /**
-     * @brief Append one NDJSON debug line locally and in var/log (prod-readable).
-     * @param array<string, mixed> $payload Log payload.
-     * @return void
-     * @date 2026-12-06
-     * @author Stephane H.
-     */
-    private function writeDownloadDebugLog(array $payload): void
-    {
-        $line = json_encode($payload, JSON_UNESCAPED_SLASHES)."\n";
-        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', $line, FILE_APPEND);
-        @file_put_contents(dirname(__DIR__, 2).'/var/log/debug-0d4a6f.log', $line, FILE_APPEND);
     }
 }

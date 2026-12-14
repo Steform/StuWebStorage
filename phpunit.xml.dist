@@ -14,6 +14,7 @@
             <directory>tests/Functional/Share</directory>
             <directory>tests/Functional/Admin</directory>
             <directory>tests/Functional/Site</directory>
+            <directory>tests/Functional/Security</directory>
             <directory>tests/Unit/Service/Site</directory>
             <directory>tests/Unit/Service/Admin</directory>
             <directory>tests/Unit/Service/Infrastructure</directory>
@@ -23,6 +24,10 @@
             <directory>tests/Unit/Service/Http</directory>
             <directory>tests/Unit/Service/Share</directory>
             <directory>tests/Unit/Service/Security</directory>
+            <directory>tests/Unit/Service/Auth</directory>
+            <directory>tests/Unit/Security</directory>
+            <directory>tests/Unit/Controller</directory>
+            <directory>tests/Unit/Entity</directory>
             <directory>tests/Unit/EventSubscriber</directory>
         </testsuite>
     </testsuites>

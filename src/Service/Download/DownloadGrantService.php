@@ -46,8 +46,8 @@ final class DownloadGrantService
      */
     public function __construct(
         private readonly string $appSecret,
-        private readonly int $slideSeconds = 604800,
-        private readonly int $hardCapSeconds = 7776000,
+        private readonly int $slideSeconds = 172800,
+        private readonly int $hardCapSeconds = 1468800,
         private readonly ?DownloadDiagnosticLogger $diagnosticLogger = null,
     ) {
     }

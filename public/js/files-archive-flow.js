@@ -311,6 +311,24 @@
         }
 
         return postForm(config.createUrl, body).then(function (pack) {
+            if (pack.ok && pack.json && pack.json.archiveStatus === 'client_zip') {
+                var live = document.getElementById('files-live-region');
+                var template = live ? (live.getAttribute('data-files-download-grant-url-template') || '') : '';
+                var grantCsrf = live ? (live.getAttribute('data-files-download-grant-csrf') || '') : '';
+                if (!window.Zk01 || typeof window.Zk01.zipSelection !== 'function') {
+                    throw new Error('zk.client_zip_unavailable');
+                }
+
+                return window.Zk01.zipSelection(
+                    pack.json.entries || [],
+                    Number(pack.json.totalBytes) || 0,
+                    pack.json.fileName || 'files-selection.zip',
+                    template,
+                    grantCsrf
+                ).then(function () {
+                    return { clientZip: true };
+                });
+            }
             if (!pack.ok || !pack.json || (pack.json.status !== 'ok' && pack.json.status !== 'preparing' && !pack.json.token)) {
                 throw new Error((pack.json && pack.json.message) || 'download.archive_create_failed');
             }
@@ -331,6 +349,9 @@
         }).then(function (payload) {
             if (etaEl) {
                 etaEl.textContent = '';
+            }
+            if (payload && payload.clientZip) {
+                return;
             }
             handOffDownload(payload);
         }).catch(function (error) {

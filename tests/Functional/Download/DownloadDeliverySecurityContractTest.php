@@ -73,4 +73,48 @@ final class DownloadDeliverySecurityContractTest extends TestCase
             strpos($fileBody, 'releaseSessionLock()'),
         );
     }
+
+    /**
+     * @brief Download delivery stack must not write ad-hoc debug telemetry files.
+     * @return void
+     * @date 2026-12-07
+     * @author Stephane H.
+     */
+    public function testDownloadPathHasNoAdHocDebugTelemetry(): void
+    {
+        /** @var list<string> $paths */
+        $paths = [
+            'src/Controller/DownloadDeliveryController.php',
+            'src/Service/Download/FileDownloadResource.php',
+            'src/Service/Download/RangeStreamResponder.php',
+            'src/EventSubscriber/DownloadHttpErrorSubscriber.php',
+            'src/Controller/PublicDownloadController.php',
+        ];
+
+        /** @var list<string> $forbidden */
+        $forbidden = [
+            '#region agent log',
+            'debug-0d4a6f',
+            'debug-4c097e',
+            '.cursor/debug',
+            'writeDownloadDebugLog',
+        ];
+
+        foreach ($paths as $relativePath) {
+            $source = $this->readSource($relativePath);
+            self::assertNotSame('', $source, $relativePath);
+            foreach ($forbidden as $needle) {
+                self::assertStringNotContainsString(
+                    $needle,
+                    $source,
+                    sprintf('%s must not contain temporary debug marker %s', $relativePath, $needle),
+                );
+            }
+        }
+
+        $filesController = $this->readSource('src/Controller/FilesController.php');
+        self::assertStringNotContainsString('debug-4c097e', $filesController);
+        self::assertStringNotContainsString('debug-0d4a6f', $filesController);
+        self::assertStringNotContainsString('.cursor/debug', $filesController);
+    }
 }

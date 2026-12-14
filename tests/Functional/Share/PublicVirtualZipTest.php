@@ -16,7 +16,6 @@ use App\Service\Download\DownloadGrantService;
 use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\VirtualZipLayout;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use App\Service\Infrastructure\DatabaseConnectionGuardian;
 use App\Service\Share\FolderTreeService;
 use App\Service\Share\FolderZipService;
@@ -45,7 +44,7 @@ final class PublicVirtualZipTest extends TestCase
     public function testThreePublicFilesStreamAsZip64Store(): void
     {
         $encryption = new FileEncryptionService(self::ENCRYPTION_KEY);
-        $reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+        $reader = new EncryptedRangeReader($encryption);
         $plaintexts = ['a.txt' => 'alpha', 'b.txt' => 'bravo', 'c.txt' => 'charlie'];
         $files = [];
         $entries = [];
@@ -60,10 +59,10 @@ final class PublicVirtualZipTest extends TestCase
                 self::assertIsString($plainPath);
                 self::assertIsString($storage);
                 file_put_contents($plainPath, $plain);
-                $fingerprints = $encryption->encryptPlainFileToV2Storage($plainPath, $storage);
+                $fingerprints = $encryption->encryptPlainFileToV3Storage($plainPath, $storage);
                 $cleanup[] = $plainPath;
                 $cleanup[] = $storage;
-                $cleanup[] = $storage.'.cvf2idx';
+                $cleanup[] = $storage.'.cvf3idx';
 
                 $file = new SharedFile(1, $storage, 'public', 'token-'.$id, $name, strlen($plain));
                 $this->setId($file, $id);

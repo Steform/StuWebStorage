@@ -171,6 +171,7 @@ trait OperationsListServiceIntegrationTestKit
                 new NullLogger(),
             ),
             projectDir: $tmpRoot,
+            plaintextScratchDirectory: new \App\Service\File\PlaintextScratchDirectory($tmpRoot),
         );
     }
 

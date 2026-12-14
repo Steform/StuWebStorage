@@ -102,6 +102,7 @@ security:
     resend_wait: 'Renvoyer dans %seconds% s'
     resend_error: 'Impossible de renvoyer le code pour le moment.'
 auth:
+  password_changed_relogin: 'Votre mot de passe a été modifié. Reconnectez-vous.'
   totp:
     challenge:
       invalid_payload: 'Email requis pour envoyer un code TOTP.'
@@ -1269,7 +1270,7 @@ invite:
   email_send_failed: 'Impossible d''envoyer l''invitation par email.'
   rate_limited: 'Trop de tentatives. Veuillez reessayer plus tard.'
   activate:
-    success: 'Activation terminée. Vous pouvez vous connecter.'
+    success: 'Activation terminée. Reconnectez-vous.'
     invalid_or_expired: 'Le lien est invalide, expiré, ou déjà utilisé.'
     password_required: 'Le mot de passe est requis.'
     meta:
@@ -1281,7 +1282,7 @@ invite:
 password_reset:
   invalid_payload: 'Donnees invalides.'
   requested: 'Si un compte actif existe avec cet email, un lien de reinitialisation vient d''etre envoye.'
-  completed: 'Mot de passe mis a jour. Vous pouvez vous connecter.'
+  completed: 'Mot de passe mis a jour. Reconnectez-vous.'
   invalid_or_expired: 'Le lien est invalide, expire, ou deja utilise.'
   password_required: 'Le mot de passe est requis.'
   email_send_failed: 'Impossible d''envoyer l''email de reinitialisation.'
@@ -1514,3 +1515,22 @@ http_error:
     server:
       title: 'Un problème est survenu'
       message: 'La requête n''a pas pu aboutir. Vous pouvez réessayer dans un instant.'
+
+zk:
+  vault:
+    title: 'Coffre des fichiers'
+    intro: 'Ce secret est distinct du mot de passe du compte. Il ne quitte pas cette page. Sans lui, et sans le code de récupération, les fichiers chiffrés ici sont illisibles, y compris pour un administrateur.'
+    fingerprint: 'Empreinte des scripts reçus par cet onglet. Comparez-la avec la release du dépôt, lue hors de ce site. Un hash affiché ici ne prouve pas que le serveur est honnête.'
+    fingerprint_missing: 'L''empreinte des scripts est absente. Le secret reste bloqué.'
+    fingerprint_compared: 'L''empreinte affichée est la même que celle de la release du dépôt, lue hors de ce site.'
+    secret_label: 'Secret du coffre'
+    recovery_input: 'Code de récupération'
+    create: 'Créer le coffre'
+    unlock: 'Ouvrir le coffre'
+    failed: 'Le coffre n''a pas pu s''ouvrir.'
+    recovery_once: 'Copiez ce code maintenant. Il ne sera plus affiché. Il ouvre le coffre si vous oubliez le secret.'
+    recovery_copied: 'Je l''ai copié'
+    later: 'Plus tard'
+  vault_locked: 'Ouvrez le coffre des fichiers avant d''envoyer.'
+  preview_failed: 'L''aperçu n''a pas pu être déchiffré.'
+  too_large: 'Ce lot dépasse 512 Mio de clair. Téléchargez les fichiers un par un.'

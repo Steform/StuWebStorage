@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Service\File;
 use App\Dto\File\ZipExtractLimits;
 use App\Repository\FolderAncestorRepository;
 use App\Service\File\FolderPathMaterializerService;
+use App\Service\File\PlaintextScratchDirectory;
 use App\Service\Share\FolderAncestorService;
 use App\Service\File\ZipExtractLimitsResolver;
 use App\Service\File\ZipExtractService;
@@ -76,6 +77,7 @@ final class ZipExtractServiceTest extends TestCase
                 new NullLogger(),
             ),
             projectDir: sys_get_temp_dir(),
+            plaintextScratchDirectory: new PlaintextScratchDirectory(sys_get_temp_dir()),
         );
     }
 

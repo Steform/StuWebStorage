@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 /**
- * @brief Opt-in 100 GiB CVF2 proof. Refuses to run unless DL110_LARGE=1 and 250 GiB are free.
+ * @brief Opt-in 100 GiB CVF3 proof. Refuses to run unless DL110_LARGE=1 and 250 GiB are free.
  * @date 2026-11-27
  * @author Stephane H.
  *
@@ -89,7 +89,7 @@ function dl110Main(): int
     $downloaded = $work.'/downloaded.bin';
     $rangeLog = $work.'/ranges.json';
     register_shutdown_function(static function () use ($plain, $cipher, $downloaded, $rangeLog): void {
-        foreach ([$plain, $cipher, $cipher.'.cvf2idx', $downloaded, $rangeLog] as $path) {
+        foreach ([$plain, $cipher, $cipher.'.cvf3idx', $downloaded, $rangeLog] as $path) {
             if (is_file($path)) {
                 @unlink($path);
             }
@@ -99,8 +99,8 @@ function dl110Main(): int
     fwrite(STDERR, "Writing ".DL110_PLAIN_BYTES." plaintext bytes...\n");
     $sha = dl110WritePlain($plain, DL110_PLAIN_BYTES);
     $encryption = new FileEncryptionService($key);
-    fwrite(STDERR, "Encrypting with encryptPlainFileToV2Storage...\n");
-    $encryption->encryptPlainFileToV2Storage($plain, $cipher);
+    fwrite(STDERR, "Encrypting with encryptPlainFileToV3Storage...\n");
+    $encryption->encryptPlainFileToV3Storage($plain, $cipher);
 
     $port = (int) (getenv('DL110_PORT') ?: 18091);
     $server = dl110StartRouter($port, $cipher, $key, DL110_PLAIN_BYTES, $rangeLog);
@@ -141,7 +141,7 @@ function dl110Main(): int
         'cut_offset' => DL110_CUT_OFFSET,
         'sha256_plain' => $sha,
         'sha256_resumed' => $got,
-        'encrypt_engine' => 'encryptPlainFileToV2Storage',
+        'encrypt_engine' => 'encryptPlainFileToV3Storage',
         'range_start_logged' => DL110_CUT_OFFSET,
         'sparse_accepted' => false,
         'finished_at' => gmdate('c'),

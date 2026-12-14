@@ -64,7 +64,7 @@ final class FilesPreviewRangeHttpTest extends TestCase
 
         $payload = str_repeat('Z', 9000);
         file_put_contents($plain, $payload);
-        $svc->encryptPlainFileToV2Storage($plain, $enc);
+        $svc->encryptPlainFileToV3Storage($plain, $enc);
 
         try {
             $request = Request::create('/files/preview/1', 'GET');

@@ -16,7 +16,6 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
 use App\Service\Download\VirtualZipLayout;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use Symfony\Component\Dotenv\Dotenv;
 
 require dirname(__DIR__, 3).'/vendor/autoload.php';
@@ -39,7 +38,7 @@ foreach (glob($work.'/*') ?: [] as $f) {
 }
 
 $enc = new FileEncryptionService($key);
-$reader = new EncryptedRangeReader($enc, new V2SegmentIndexService($enc));
+$reader = new EncryptedRangeReader($enc);
 $layoutEntries = [];
 $resources = [];
 $expected = [];
@@ -49,7 +48,7 @@ for ($i = 0; $i < $count; ++$i) {
     $cipher = $work.'/c'.$i.'.dat';
     $data = random_bytes($bytes);
     file_put_contents($plain, $data);
-    $fp = $enc->encryptPlainFileToV2Storage($plain, $cipher);
+    $fp = $enc->encryptPlainFileToV3Storage($plain, $cipher);
     $sf = new SharedFile(1, $cipher, 'private', bin2hex(random_bytes(4)), 'file'.$i.'.bin', $bytes);
     $sf->applyContentFingerprints($fp);
     $ref = new ReflectionClass($sf);

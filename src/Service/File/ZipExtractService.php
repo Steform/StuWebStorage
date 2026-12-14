@@ -52,6 +52,7 @@ final class ZipExtractService
         private readonly FolderPathMaterializerService $folderPathMaterializerService,
         private readonly DatabaseConnectionGuardian $databaseConnectionGuardian,
         private readonly string $projectDir,
+        private readonly PlaintextScratchDirectory $plaintextScratchDirectory,
     ) {
     }
 
@@ -853,8 +854,9 @@ final class ZipExtractService
             return $conflictPolicy === self::CONFLICT_SKIP ? 'skipped' : 'abort';
         }
 
-        $tempExtract = tempnam(sys_get_temp_dir(), 'zex_');
-        if ($tempExtract === false) {
+        try {
+            $tempExtract = $this->plaintextScratchDirectory->createFile('zex_');
+        } catch (\RuntimeException) {
             throw new \RuntimeException('zip_extract.storage_failed');
         }
 
@@ -882,7 +884,7 @@ final class ZipExtractService
 
         $encrypted = null;
         try {
-            $encrypted = $this->fileEncryptionService->encryptPlainFileToV2Storage($tempExtract, $absolutePath);
+            $encrypted = $this->fileEncryptionService->encryptPlainFileToV3Storage($tempExtract, $absolutePath);
             $plainSize = (int) $encrypted['plain_total'];
         } finally {
             @unlink($tempExtract);

@@ -553,6 +553,9 @@
         if (!trigger) {
             return;
         }
+        if (trigger.hasAttribute('data-zk-preview') || trigger.closest('[data-zk-preview]')) {
+            return;
+        }
         event.preventDefault();
         event.stopImmediatePropagation();
         var payload = buildPreviewPayloadFromTrigger(trigger);
@@ -584,6 +587,9 @@
         }
         var trigger = active.closest('[data-files-media-preview-trigger]');
         if (!trigger || active !== trigger) {
+            return;
+        }
+        if (trigger.hasAttribute('data-zk-preview')) {
             return;
         }
         event.preventDefault();

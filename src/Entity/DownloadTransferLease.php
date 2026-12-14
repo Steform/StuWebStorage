@@ -47,6 +47,12 @@ class DownloadTransferLease
     #[ORM\Column(name: 'hard_expires_at', type: 'datetime_immutable')]
     private DateTimeImmutable $hardExpiresAt;
 
+    #[ORM\Column(length: 64, options: ['default' => ''])]
+    private string $holder = '';
+
+    #[ORM\Column(name: 'holder_since', type: 'datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $holderSince = null;
+
     /**
      * @brief Create a lease bound to one grant jti.
      * @param string $jti Grant identifier.
@@ -137,5 +143,41 @@ class DownloadTransferLease
     {
         $this->lastAccessAt = $lastAccessAt;
         $this->softExpiresAt = $softExpiresAt;
+    }
+
+    /**
+     * @brief Secret the browser must send back after the grace window.
+     * @return string Empty until the first bound request.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getHolder(): string
+    {
+        return $this->holder;
+    }
+
+    /**
+     * @brief Instant the holder secret was issued.
+     * @return DateTimeImmutable|null Null until a holder exists.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getHolderSince(): ?DateTimeImmutable
+    {
+        return $this->holderSince;
+    }
+
+    /**
+     * @brief Bind this lease to one browser secret.
+     * @param string $holder Hex secret stored for the cookie.
+     * @param DateTimeImmutable $since Issue instant.
+     * @return void
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function hold(string $holder, DateTimeImmutable $since): void
+    {
+        $this->holder = $holder;
+        $this->holderSince = $since;
     }
 }

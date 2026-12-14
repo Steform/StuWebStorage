@@ -1,0 +1,7 @@
+{# Client-side ZK01 preview. Do not combine with data-files-media-preview-trigger. #}
+{% set zkKind = zkKind|default('audio') %}
+data-zk-preview
+data-zk-kind="{{ zkKind }}"
+data-files-download-id="{{ file.id }}"
+data-files-byte-size="{{ file.byteSize }}"
+data-files-download-name="{{ file.originalFileName|e('html_attr') }}"

@@ -696,4 +696,47 @@ class SharedFileRepository extends ServiceEntityRepository
                 $qb->addOrderBy('sf.id', 'DESC');
         }
     }
+
+    /**
+     * @brief Whether an owner envelope is stored for this file.
+     * @param int $sharedFileId Shared file identifier.
+     * @return bool
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function hasZkOwnerWrap(int $sharedFileId): bool
+    {
+        $found = $this->getEntityManager()->getConnection()->fetchOne(
+            'SELECT 1 FROM zk_file_key WHERE shared_file_id = ?',
+            [$sharedFileId],
+        );
+
+        return $found !== false && $found !== null;
+    }
+
+    /**
+     * @brief Share-password envelope for a public ZK01 link, or null when none is stored.
+     * @param int $sharedFileId Shared file identifier.
+     * @return array{salt: string, memoryKiB: int, iterations: int, parallelism: int, wrap: string}|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function findZkShareWrap(int $sharedFileId): ?array
+    {
+        $row = $this->getEntityManager()->getConnection()->fetchAssociative(
+            'SELECT share_salt, share_memory_kib, share_iterations, share_parallelism, share_wrap FROM zk_file_key WHERE shared_file_id = ?',
+            [$sharedFileId],
+        );
+        if (!is_array($row) || !isset($row['share_wrap']) || $row['share_wrap'] === null || $row['share_wrap'] === '') {
+            return null;
+        }
+
+        return [
+            'salt' => (string) $row['share_salt'],
+            'memoryKiB' => (int) $row['share_memory_kib'],
+            'iterations' => (int) $row['share_iterations'],
+            'parallelism' => (int) $row['share_parallelism'],
+            'wrap' => (string) $row['share_wrap'],
+        ];
+    }
 }

@@ -1,0 +1,603 @@
+/**
+ * Vault unlock. The secret and the vault key stay in this page.
+ *
+ * @date 2026-12-10
+ * @author Stephane H.
+ */
+(function (root) {
+    'use strict';
+
+    var MEMORY_KIB = 19456;
+    var ITERATIONS = 2;
+    var vaultRecord = null;
+
+    /**
+     * @brief Argon2id of the vault secret or a share password.
+     * @param {string} secret Secret typed in this page.
+     * @param {Uint8Array} salt 16-byte salt.
+     * @return {Promise<Uint8Array>}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function argon(secret, salt) {
+        if (!root.hashwasm || typeof root.hashwasm.argon2id !== 'function') {
+            return Promise.reject(new Error('zk.argon_unavailable'));
+        }
+
+        return root.hashwasm.argon2id({
+            password: secret,
+            salt: salt,
+            parallelism: 1,
+            iterations: ITERATIONS,
+            memorySize: MEMORY_KIB,
+            hashLength: 32,
+            outputType: 'binary'
+        }).then(function (bytes) {
+            return new Uint8Array(bytes);
+        });
+    }
+
+    /**
+     * @brief Upload CSRF token already rendered for this page.
+     * @return {string}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function uploadCsrf() {
+        var input = root.document.querySelector('#files-upload-form input[name="_csrf_token"]');
+
+        return input ? input.value : '';
+    }
+
+    /**
+     * @brief Store a share-password envelope. The password is not posted.
+     * @param {number} fileId Shared file id.
+     * @param {string} csrf Upload CSRF token.
+     * @param {string} password Password kept in this page.
+     * @return {Promise<void>}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function storeSharePassword(fileId, csrf, password) {
+        var salt = new Uint8Array(16);
+        root.crypto.getRandomValues(salt);
+
+        return argon(password, salt).then(function (derived) {
+            return root.Zk01.publicFragment(fileId).then(function (fragment) {
+                return root.Zk01.wrapBytes(
+                    derived,
+                    root.Zk01.base64UrlToBytes(fragment),
+                    new TextEncoder().encode('zk-share-password')
+                );
+            }).then(function (wrap) {
+                var body = new FormData();
+                body.append('_csrf_token', csrf);
+                body.append('salt', root.Zk01.base64Url(salt));
+                body.append('memoryKiB', String(MEMORY_KIB));
+                body.append('iterations', String(ITERATIONS));
+                body.append('parallelism', '1');
+                body.append('wrap', wrap);
+
+                return root.fetch('/files/' + String(fileId) + '/zk-share-password', {
+                    method: 'POST',
+                    body: body,
+                    credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+                }).then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('zk.share_failed');
+                    }
+                });
+            });
+        });
+    }
+
+    /**
+     * @brief Open a file key from a share-password envelope.
+     * @param {string} password Password typed on the public page.
+     * @param {{salt: string, wrap: string}} share Stored envelope parameters.
+     * @return {Promise<Uint8Array>}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function openSharePassword(password, share) {
+        return argon(password, root.Zk01.base64UrlToBytes(share.salt)).then(function (derived) {
+            return root.Zk01.unwrapBytes(
+                derived,
+                share.wrap,
+                new TextEncoder().encode('zk-share-password')
+            );
+        });
+    }
+
+    /**
+     * @brief Build an X25519 key pair and wrap the private key with the vault key.
+     * @param {Uint8Array} vaultKey Vault key.
+     * @return {Promise<{publicKey: string, privateWrap: string}|null>}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function createIdentity(vaultKey) {
+        var generate;
+        try {
+            generate = root.crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
+        } catch (error) {
+            return Promise.resolve(null);
+        }
+
+        return Promise.resolve(generate).then(function (pair) {
+            return root.crypto.subtle.exportKey('raw', pair.publicKey).then(function (pub) {
+                return root.crypto.subtle.exportKey('raw', pair.privateKey).then(function (priv) {
+                    return root.Zk01.wrapBytes(
+                        vaultKey,
+                        new Uint8Array(priv),
+                        new TextEncoder().encode('x25519-private')
+                    ).then(function (privateWrap) {
+                        return {
+                            publicKey: root.Zk01.base64Url(new Uint8Array(pub)),
+                            privateWrap: privateWrap
+                        };
+                    });
+                });
+            });
+        }).catch(function () {
+            return null;
+        });
+    }
+
+    /**
+     * @brief Absolute URL of a script tag whose src contains the given path.
+     * @param {string} path Path fragment without the cache query string.
+     * @return {string} Empty when this page did not load that script.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function servedScriptUrl(path) {
+        var nodes = root.document.querySelectorAll('script[src]');
+        var index;
+        for (index = 0; index < nodes.length; index++) {
+            var src = nodes[index].getAttribute('src') || '';
+            if (src.indexOf(path) !== -1) {
+                return nodes[index].src || '';
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * @brief Lower-case hex of a SHA-256 digest.
+     * @param {Uint8Array} bytes Raw digest bytes.
+     * @return {string}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function bytesToHex(bytes) {
+        var hex = '';
+        var alphabet = '0123456789abcdef';
+        var index;
+        for (index = 0; index < bytes.length; index++) {
+            hex += alphabet.charAt(bytes[index] >> 4);
+            hex += alphabet.charAt(bytes[index] & 15);
+        }
+        if (hex.length !== 64) {
+            throw new Error('zk.fingerprint_missing');
+        }
+
+        return hex;
+    }
+
+    /**
+     * @brief SHA-256 of the vault scripts as this tab received them.
+     * The query string is not hashed. An empty body or a failed fetch rejects.
+     * @return {Promise<string>} Lower-case hex of the concatenated response bodies.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function receivedScriptFingerprint() {
+        var paths = [
+            'js/vendor/hash-wasm-argon2-4.12.0.js',
+            'js/zk01.js',
+            'js/zk-vault.js'
+        ];
+        var urls = [];
+        var index;
+        for (index = 0; index < paths.length; index++) {
+            var url = servedScriptUrl(paths[index]);
+            if (url === '') {
+                return Promise.reject(new Error('zk.fingerprint_missing'));
+            }
+            urls.push(url);
+        }
+
+        return Promise.all(urls.map(function (url) {
+            return root.fetch(url, { credentials: 'same-origin' }).then(function (response) {
+                if (!response.ok) {
+                    throw new Error('zk.fingerprint_missing');
+                }
+
+                return response.arrayBuffer();
+            });
+        })).then(function (buffers) {
+            var total = 0;
+            var cursor;
+            for (cursor = 0; cursor < buffers.length; cursor++) {
+                if (!buffers[cursor] || buffers[cursor].byteLength === 0) {
+                    throw new Error('zk.fingerprint_missing');
+                }
+                total += buffers[cursor].byteLength;
+            }
+            var joined = new Uint8Array(total);
+            var offset = 0;
+            for (cursor = 0; cursor < buffers.length; cursor++) {
+                joined.set(new Uint8Array(buffers[cursor]), offset);
+                offset += buffers[cursor].byteLength;
+            }
+            if (!root.crypto || !root.crypto.subtle) {
+                throw new Error('zk.fingerprint_missing');
+            }
+
+            return root.crypto.subtle.digest('SHA-256', joined);
+        }).then(function (digest) {
+            return bytesToHex(new Uint8Array(digest));
+        });
+    }
+
+    /**
+     * @brief Show the fingerprint and unlock or create the vault.
+     * @return {void}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function boot() {
+        var modal = root.document.getElementById('zk-vault-modal');
+        if (!modal || !root.Zk01 || !root.bootstrap) {
+            return;
+        }
+        var hashNode = modal.querySelector('[data-zk-fingerprint]');
+        var compareCheck = modal.querySelector('[data-zk-fingerprint-compared]');
+        var secretInput = modal.querySelector('[data-zk-secret]');
+        var recoveryInput = modal.querySelector('[data-zk-recovery-input]');
+        var submit = modal.querySelector('[data-zk-submit]');
+        var errorBox = modal.querySelector('[data-zk-error]');
+        var recoveryBox = modal.querySelector('[data-zk-recovery-box]');
+        var recoveryCode = modal.querySelector('[data-zk-recovery-code]');
+        var recoveryCheck = modal.querySelector('[data-zk-recovery-check]');
+        var csrf = modal.querySelector('[data-zk-csrf]');
+        var dialog = root.bootstrap.Modal.getOrCreateInstance(modal);
+        var reopen = root.document.getElementById('zk-vault-reopen');
+        if (reopen) {
+            reopen.addEventListener('click', function () {
+                reopen.classList.add('d-none');
+                dialog.show();
+            });
+        }
+        modal.addEventListener('hidden.bs.modal', function () {
+            if (compareCheck) {
+                compareCheck.checked = false;
+            }
+            syncSecretGate();
+            if (reopen && !root.Zk01.hasVaultKey()) {
+                reopen.classList.remove('d-none');
+            }
+        });
+
+        function showError(text) {
+            if (!errorBox) {
+                return;
+            }
+            errorBox.textContent = text || '';
+            errorBox.classList.toggle('d-none', !text);
+        }
+
+        /**
+         * @brief Whether the received fingerprint is shown and the comparison box is checked.
+         * @return {boolean}
+         * @date 2026-12-10
+         * @author Stephane H.
+         */
+        function comparisonReady() {
+            var hex = hashNode ? String(hashNode.textContent || '').replace(/\s+/g, '') : '';
+
+            return /^[0-9a-f]{64}$/.test(hex) && !!(compareCheck && compareCheck.checked);
+        }
+
+        /**
+         * @brief Enable the secret, the recovery code and submit only after a shown fingerprint and a checked comparison.
+         * @return {void}
+         * @date 2026-12-10
+         * @author Stephane H.
+         */
+        function syncSecretGate() {
+            var ready = comparisonReady();
+            if (secretInput) {
+                secretInput.disabled = !ready;
+            }
+            if (recoveryInput) {
+                recoveryInput.disabled = !ready;
+            }
+            if (submit) {
+                submit.disabled = !ready;
+                if (ready) {
+                    submit.textContent = vaultRecord && vaultRecord.configured
+                        ? (modal.getAttribute('data-label-unlock') || '')
+                        : (modal.getAttribute('data-label-create') || '');
+                }
+            }
+        }
+
+        /**
+         * @brief Keep the secret disabled when the received fingerprint cannot be shown.
+         * @return {void}
+         * @date 2026-12-10
+         * @author Stephane H.
+         */
+        function refuseFingerprint() {
+            if (hashNode) {
+                hashNode.textContent = '';
+            }
+            if (compareCheck) {
+                compareCheck.checked = false;
+            }
+            syncSecretGate();
+            showError(modal.getAttribute('data-msg-fingerprint') || '');
+            dialog.show();
+        }
+
+        if (compareCheck) {
+            compareCheck.checked = false;
+            compareCheck.addEventListener('change', syncSecretGate);
+        }
+
+        Promise.all([
+            root.fetch('/account/zk-vault', {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' }
+            }).then(function (response) {
+                if (!response.ok) {
+                    throw new Error('zk.vault_unavailable');
+                }
+
+                return response.json();
+            }),
+            receivedScriptFingerprint()
+        ]).then(function (parts) {
+            vaultRecord = parts[0] || {};
+            var fingerprint = String(parts[1] || '');
+            if (hashNode) {
+                hashNode.textContent = fingerprint;
+            }
+            if (!/^[0-9a-f]{64}$/.test(fingerprint)) {
+                refuseFingerprint();
+
+                return;
+            }
+            if (compareCheck) {
+                compareCheck.checked = false;
+            }
+            syncSecretGate();
+            showError('');
+            dialog.show();
+        }).catch(function () {
+            refuseFingerprint();
+        });
+
+        if (submit) {
+            submit.addEventListener('click', function () {
+                if (!comparisonReady()) {
+                    syncSecretGate();
+
+                    return;
+                }
+                var secret = secretInput ? secretInput.value : '';
+                if (secret === '') {
+                    return;
+                }
+                submit.disabled = true;
+                var action = vaultRecord && vaultRecord.configured ? unlock(secret) : create(secret, csrf ? csrf.value : '');
+                action.then(function (created) {
+                    if (secretInput) {
+                        secretInput.value = '';
+                    }
+                    if (!created) {
+                        dialog.hide();
+                    }
+                }).catch(function () {
+                    showError(modal.getAttribute('data-msg-failed') || '');
+                    syncSecretGate();
+                });
+            });
+        }
+
+        if (recoveryCheck) {
+            recoveryCheck.addEventListener('change', function () {
+                if (!recoveryCheck.checked) {
+                    return;
+                }
+                if (recoveryCode) {
+                    recoveryCode.textContent = '';
+                }
+                if (recoveryBox) {
+                    recoveryBox.classList.add('d-none');
+                }
+                dialog.hide();
+            });
+        }
+
+        if (recoveryInput) {
+            recoveryInput.addEventListener('change', function () {
+                if (!comparisonReady()) {
+                    recoveryInput.value = '';
+
+                    return;
+                }
+                var raw = root.Zk01.base64UrlToBytes(recoveryInput.value.trim());
+                recoveryInput.value = '';
+                if (raw.byteLength !== 32) {
+                    showError(modal.getAttribute('data-msg-failed') || '');
+
+                    return;
+                }
+                root.Zk01.setVaultKey(raw);
+                root.Zk01.openIdentity(vaultRecord && vaultRecord.x25519PrivateWrap).then(function () {
+                    dialog.hide();
+                }).catch(function () {
+                    showError(modal.getAttribute('data-msg-failed') || '');
+                });
+            });
+        }
+
+        /**
+         * @brief Create the vault envelope and show the recovery code once.
+         * @param {string} secret Vault secret.
+         * @param {string} token CSRF token.
+         * @return {Promise<void>}
+         * @date 2026-12-10
+         * @author Stephane H.
+         */
+        function create(secret, token) {
+            if (!comparisonReady()) {
+                return Promise.reject(new Error('zk.fingerprint_missing'));
+            }
+            var salt = new Uint8Array(16);
+            var vaultKey = new Uint8Array(32);
+            root.crypto.getRandomValues(salt);
+            root.crypto.getRandomValues(vaultKey);
+
+            return argon(secret, salt).then(function (derived) {
+                return createIdentity(vaultKey).then(function (identity) {
+                    return root.Zk01.wrapBytes(derived, vaultKey, new TextEncoder().encode('vault-key')).then(function (wrap) {
+                        var body = new FormData();
+                        body.append('_csrf_token', token);
+                        body.append('salt', root.Zk01.base64Url(salt));
+                        body.append('memoryKiB', String(MEMORY_KIB));
+                        body.append('iterations', String(ITERATIONS));
+                        body.append('parallelism', '1');
+                        body.append('wrap', wrap);
+                        if (identity) {
+                            body.append('x25519Public', identity.publicKey);
+                            body.append('x25519PrivateWrap', identity.privateWrap);
+                        }
+
+                        return root.fetch('/account/zk-vault', {
+                            method: 'POST',
+                            body: body,
+                            credentials: 'same-origin',
+                            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+                        }).then(function (response) {
+                            if (!response.ok) {
+                                throw new Error('zk.vault_store_failed');
+                            }
+                            root.Zk01.setVaultKey(vaultKey);
+                            vaultRecord.configured = true;
+                            vaultRecord.x25519PrivateWrap = identity ? identity.privateWrap : '';
+
+                            return root.Zk01.openIdentity(vaultRecord.x25519PrivateWrap);
+                        }).then(function () {
+                            if (recoveryCode) {
+                                recoveryCode.textContent = root.Zk01.base64Url(vaultKey);
+                            }
+                            if (recoveryBox) {
+                                recoveryBox.classList.remove('d-none');
+                            }
+                            var later = modal.querySelector('[data-zk-later]');
+                            if (later) {
+                                later.classList.add('d-none');
+                            }
+
+                            return true;
+                        });
+                    });
+                });
+            });
+        }
+
+        /**
+         * @brief Open an existing vault from the secret.
+         * @param {string} secret Vault secret.
+         * @return {Promise<void>}
+         * @date 2026-12-10
+         * @author Stephane H.
+         */
+        function unlock(secret) {
+            if (!comparisonReady()) {
+                return Promise.reject(new Error('zk.fingerprint_missing'));
+            }
+
+            return argon(secret, root.Zk01.base64UrlToBytes(vaultRecord.salt)).then(function (derived) {
+                return root.Zk01.unwrapBytes(derived, vaultRecord.wrap, new TextEncoder().encode('vault-key'));
+            }).then(function (vaultKey) {
+                root.Zk01.setVaultKey(vaultKey);
+
+                return root.Zk01.openIdentity(vaultRecord.x25519PrivateWrap);
+            }).then(function () {
+                return false;
+            });
+        }
+    }
+
+    /**
+     * @brief Decrypt a ZK01 file in the browser and open it.
+     * @param {Element} trigger Preview control.
+     * @return {void}
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    function runZkPreview(trigger) {
+        var live = root.document.getElementById('files-live-region');
+        if (!root.Zk01) {
+            return;
+        }
+        var fileId = parseInt(trigger.getAttribute('data-files-download-id') || '0', 10);
+        var bytes = parseInt(trigger.getAttribute('data-files-byte-size') || '0', 10);
+        var name = trigger.getAttribute('data-files-download-name') || 'file';
+        var kind = trigger.getAttribute('data-zk-kind') || '';
+        var template = live ? (live.getAttribute('data-files-download-grant-url-template') || '') : '';
+        var csrf = live ? (live.getAttribute('data-files-download-grant-csrf') || '') : '';
+        var failed = live ? (live.getAttribute('data-msg-zk-preview-failed') || '') : '';
+        var locked = live ? (live.getAttribute('data-msg-vault-locked') || '') : '';
+        root.Zk01.previewOwned(fileId, template.replace('999999', String(fileId)), csrf, name, bytes, kind).catch(function (error) {
+            var code = error && error.message ? String(error.message) : '';
+            if (live) {
+                live.textContent = code === 'zk.vault_locked' ? (locked || code) : (failed || code || 'zk.preview_failed');
+            }
+        });
+    }
+
+    root.document.addEventListener('click', function (event) {
+        var button = event.target && event.target.closest ? event.target.closest('[data-zk-preview]') : null;
+        if (!button) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        runZkPreview(button);
+    }, true);
+
+    root.document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+        }
+        var active = root.document.activeElement;
+        if (!active || !active.hasAttribute || !active.hasAttribute('data-zk-preview')) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        runZkPreview(active);
+    }, true);
+
+    if (root.document.readyState === 'loading') {
+        root.document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+
+    root.ZkSharePassword = {
+        store: storeSharePassword,
+        open: openSharePassword,
+        uploadCsrf: uploadCsrf
+    };
+}(window));

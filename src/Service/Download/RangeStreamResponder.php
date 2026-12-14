@@ -57,21 +57,6 @@ final class RangeStreamResponder
             $resource->prepareForDelivery();
         } catch (\RuntimeException $e) {
             $code = $e->getMessage();
-            // #region agent log
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
-                'sessionId' => '0d4a6f',
-                'runId' => 'pre-fix',
-                'hypothesisId' => 'C',
-                'location' => 'RangeStreamResponder.php:prepareForDelivery',
-                'message' => 'prepareForDelivery failed',
-                'data' => [
-                    'code' => substr($code, 0, 200),
-                    'mapped503' => $code === 'download.index_missing' || $code === 'download.index_corrupt' || $code === 'download.php_int_32',
-                    'previous' => $e->getPrevious() !== null ? substr($e->getPrevious()->getMessage(), 0, 200) : '',
-                ],
-                'timestamp' => (int) round(microtime(true) * 1000),
-            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
-            // #endregion
             if ($code === 'download.index_missing' || $code === 'download.index_corrupt' || $code === 'download.php_int_32') {
                 $phase = $code === 'download.index_missing' ? 'index_missing' : 'index_corrupt';
                 $this->downloadDiagnosticLogger->log($downloadId, $phase, 'error', array_merge($diagContext, [
@@ -212,25 +197,6 @@ final class RangeStreamResponder
                 if ($e->getMessage() === 'download.client_aborted') {
                     $aborted = true;
                 } else {
-                    // #region agent log
-                    @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
-                        'sessionId' => '0d4a6f',
-                        'runId' => 'pre-fix',
-                        'hypothesisId' => 'D',
-                        'location' => 'RangeStreamResponder.php:stream',
-                        'message' => 'stream callback failed',
-                        'data' => [
-                            'class' => $e::class,
-                            'error' => substr($e->getMessage(), 0, 400),
-                            'file' => basename($e->getFile()),
-                            'line' => $e->getLine(),
-                            'bytesSent' => $bytesSent,
-                            'start' => $start,
-                            'length' => $length,
-                        ],
-                        'timestamp' => (int) round(microtime(true) * 1000),
-                    ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
-                    // #endregion
                     $this->downloadDiagnosticLogger->log($downloadId, 'stream_failed', 'error', array_merge($diagContext, [
                         'bytesTotal' => $size,
                         'bytesSent' => $bytesSent,

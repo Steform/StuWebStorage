@@ -183,8 +183,7 @@ class ProfileUpdateService
             return 'profile.error.totp_invalid';
         }
 
-        $user->setPassword($this->passwordHasher->hashPassword($user, $normalizedNewPassword));
-        $user->bumpSessionVersion();
+        $user->replacePasswordHash($this->passwordHasher->hashPassword($user, $normalizedNewPassword));
         $this->trustedDeviceAdminService->revokeAll((int) $user->getId());
         $this->entityManager->flush();
 

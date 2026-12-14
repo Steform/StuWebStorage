@@ -5,6 +5,7 @@
 {% set fileIsPreviewAudioShared = fileExtPreviewShared in ['mp3', 'mpeg', 'wav', 'ogg', 'm4a', 'aac'] %}
 {% set fileIsPreviewTextShared = fileExtPreviewShared in ['txt', 'log', 'md', 'markdown', 'json', 'csv', 'tsv', 'xml', 'yml', 'yaml', 'ini', 'conf'] %}
 {% set fileCanMediaPreviewShared = fileIsPreviewImageShared or fileIsPreviewPdfShared or fileIsPreviewVideoShared or fileIsPreviewAudioShared or fileIsPreviewTextShared %}
+{% set fileIsZkShared = file.storageFormat|default('server') == 'zk01' %}
 <div class="dropdown files-actions-dropdown">
     <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" id="files-actions-{{ file.id }}" data-bs-toggle="dropdown" aria-expanded="false">{{ 'files.action.label'|trans({}, 'messages', currentLocale) }}</button>
     <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="files-actions-{{ file.id }}">
@@ -12,7 +13,15 @@
         <li>
             <button type="button" class="dropdown-item" data-files-row-action="properties" data-files-row-action-scope="shared" data-files-row-id="{{ file.id }}">{{ 'files.action.properties'|trans({}, 'messages', currentLocale) }}</button>
         </li>
-        {% if fileCanMediaPreviewShared %}
+        {% if fileCanMediaPreviewShared and fileIsZkShared and not adminContext|default(false) %}
+        <li>
+            <button
+                type="button"
+                class="dropdown-item"
+                {% include 'files/_zk_preview_trigger_attrs.html.twig' with { file: file, zkKind: fileIsPreviewTextShared ? 'text' : (fileIsPreviewImageShared ? 'image' : (fileIsPreviewPdfShared ? 'pdf' : (fileIsPreviewVideoShared ? 'video' : 'audio'))) } %}
+            >{{ 'files.action.preview'|trans({}, 'messages', currentLocale) }}</button>
+        </li>
+        {% elseif fileCanMediaPreviewShared and not fileIsZkShared %}
         <li>
             <button
                 type="button"
@@ -31,7 +40,9 @@
         </li>
         {% endif %}
         <li>
-            <a class="dropdown-item" href="{{ path('files_download', { id: file.id }) }}" data-files-download-link data-files-byte-size="{{ file.byteSize }}" data-files-download-id="{{ file.id }}" data-files-download-name="{{ file.originalFileName|e('html_attr') }}">{{ 'files.action.download'|trans({}, 'messages', currentLocale) }}</a>
+            {% if not (file.storageFormat|default('server') == 'zk01' and adminContext|default(false)) %}
+            <a class="dropdown-item" href="{{ path('files_download', { id: file.id }) }}" data-files-download-link data-storage-format="{{ file.storageFormat|default('server') }}" data-files-byte-size="{{ file.byteSize }}" data-files-download-id="{{ file.id }}" data-files-download-name="{{ file.originalFileName|e('html_attr') }}">{{ 'files.action.download'|trans({}, 'messages', currentLocale) }}</a>
+            {% endif %}
         </li>
         {% include 'files/_files_actions_dropdown_scroll_close.html.twig' %}
     </ul>

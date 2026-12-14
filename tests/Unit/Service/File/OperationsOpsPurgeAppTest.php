@@ -15,6 +15,7 @@ use App\Service\File\ChunkUploadOpsService;
 use App\Service\File\FileEncryptionService;
 use App\Service\File\FolderPathMaterializerService;
 use App\Service\File\OperationsExpiredPurgeService;
+use App\Service\File\PlaintextScratchDirectory;
 use App\Service\File\OperationsListService;
 use App\Service\File\OpsRetention;
 use App\Service\File\UploadEncryptJobService;
@@ -370,6 +371,7 @@ final class OperationsOpsPurgeAppTest extends TestCase
                 new NullLogger(),
             ),
             projectDir: $this->tmpRoot,
+            plaintextScratchDirectory: new PlaintextScratchDirectory($this->tmpRoot),
         );
     }
 

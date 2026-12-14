@@ -5,6 +5,7 @@ namespace App\Security;
 use App\Entity\User;
 use App\Controller\SecurityUiController;
 use App\Repository\UserRepository;
+use App\Service\Auth\LoginAttemptBudget;
 use App\Service\Site\SiteAccessGateService;
 use App\Service\Auth\TrustedDeviceService;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -13,6 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationException;
 use Symfony\Component\Security\Http\Authenticator\AbstractLoginFormAuthenticator;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\CsrfTokenBadge;
@@ -37,6 +39,7 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         private readonly SecurityUiController $securityUiController,
         private readonly UserRepository $userRepository,
         private readonly SiteAccessGateService $siteAccessGateService,
+        private readonly LoginAttemptBudget $loginAttemptBudget,
     ) {
     }
 
@@ -52,6 +55,10 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         $email = strtolower(trim((string) $request->request->get('email', '')));
         $password = (string) $request->request->get('password', '');
         $csrfToken = (string) $request->request->get('_csrf_token', '');
+        $ip = (string) ($request->getClientIp() ?? 'unknown');
+        if (!$this->loginAttemptBudget->acceptPasswordAttempt($email, $ip)) {
+            throw new BadCredentialsException('Bad credentials.');
+        }
 
         $request->getSession()->set('_security.last_username', $email);
 
@@ -96,7 +103,7 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         }
 
         if ($user->isTotpEnabled() && !$this->trustedDeviceService->isTrustedDevice((int) $user->getId(), $request)) {
-            $rememberRequested = (string) $request->request->get('_remember_me', '') !== '';
+            $rememberRequested = filter_var($request->request->get('_remember_me', false), FILTER_VALIDATE_BOOL);
             $this->securityUiController->startTotpStep($request, $user, $rememberRequested);
 
             return new RedirectResponse('/login/totp');

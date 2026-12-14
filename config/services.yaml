@@ -22,14 +22,14 @@ parameters:
   app.upload_chunk_bytes_min: 262144
   app.upload_chunk_time_budget_ms: 25000
   app.download_token_ttl_seconds: 7200
-  env(APP_DOWNLOAD_GRANT_TTL_SECONDS): '604800'
-  env(APP_DOWNLOAD_ARCHIVE_TTL_SECONDS): '604800'
+  env(APP_DOWNLOAD_GRANT_TTL_SECONDS): '172800'
+  env(APP_DOWNLOAD_ARCHIVE_TTL_SECONDS): '172800'
   env(APP_DOWNLOAD_ARCHIVE_MAX_TOTAL_BYTES): '0'
   env(APP_DOWNLOAD_ARCHIVE_MAX_ENTRIES): '10000'
   env(APP_DOWNLOAD_ARCHIVE_TICK_SECONDS): '20'
   app.download_grant_ttl_seconds: '%env(int:APP_DOWNLOAD_GRANT_TTL_SECONDS)%'
-  env(APP_DOWNLOAD_GRANT_SLIDE_SECONDS): '604800'
-  env(APP_DOWNLOAD_GRANT_HARD_CAP_SECONDS): '7776000'
+  env(APP_DOWNLOAD_GRANT_SLIDE_SECONDS): '172800'
+  env(APP_DOWNLOAD_GRANT_HARD_CAP_SECONDS): '1468800'
   app.download_grant_slide_seconds: '%env(int:APP_DOWNLOAD_GRANT_SLIDE_SECONDS)%'
   app.download_grant_hard_cap_seconds: '%env(int:APP_DOWNLOAD_GRANT_HARD_CAP_SECONDS)%'
   app.download_archive_ttl_seconds: '%env(int:APP_DOWNLOAD_ARCHIVE_TTL_SECONDS)%'
@@ -104,6 +104,10 @@ services:
     arguments:
       $vaultKey: '%app.file_encryption_key%'
 
+  App\EventSubscriber\FileEncryptionKeySubscriber:
+    arguments:
+      $encryptionKey: '%app.file_encryption_key%'
+
   App\Controller\Admin\UserInvitationController:
     arguments:
       $adminInviteLimiter: '@limiter.admin_invite'
@@ -122,6 +126,13 @@ services:
       $passwordResetRequestLimiter: '@limiter.password_reset_request'
       $passwordResetCompleteLimiter: '@limiter.password_reset_complete'
 
+  App\Service\Auth\LoginAttemptBudget:
+    arguments:
+      $loginPasswordEmailLimiter: '@limiter.login_password_email'
+      $loginPasswordIpLimiter: '@limiter.login_password_ip'
+      $loginTotpEmailLimiter: '@limiter.login_totp_email'
+      $loginTotpIpLimiter: '@limiter.login_totp_ip'
+
   App\EventSubscriber\LocaleSubscriber:
     arguments:
       $supportedLocales: '%app.supported_locales%'
@@ -131,6 +142,18 @@ services:
   App\Controller\LocaleController:
     arguments:
       $supportedLocales: '%app.supported_locales%'
+
+  App\Service\File\PlaintextScratchDirectory:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+
+  App\Service\File\Zk01UploadPublisher:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
+
+  App\Service\File\Zk01ContentReplaceService:
+    arguments:
+      $projectDir: '%kernel.project_dir%'
 
   App\Service\Locale\LocaleConfigurationService:
     arguments:

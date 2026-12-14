@@ -1,0 +1,4 @@
+services:
+    App\Tests\EventSubscriber\TestBrowserSessionVersionSubscriber:
+        autoconfigure: true
+        autowire: true

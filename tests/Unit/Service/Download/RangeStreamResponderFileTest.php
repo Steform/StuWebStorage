@@ -11,7 +11,6 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
 use App\Service\Download\RangeStreamResponder;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Request;
@@ -124,9 +123,9 @@ final class RangeStreamResponderFileTest extends TestCase
         file_put_contents($plain, $payload);
 
         try {
-            $encryption->encryptPlainFileToV2Storage($plain, $storage);
+            $encryption->encryptPlainFileToV3Storage($plain, $storage);
             $sharedFile = new SharedFile(1, $storage, 'private', str_repeat('a', 32), 'clip.mp4', strlen($payload));
-            $reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+            $reader = new EncryptedRangeReader($encryption);
             $resource = new FileDownloadResource($sharedFile, $reader, 'video/mp4');
             $request = Request::create('/dl/file/1', 'GET');
             $request->headers->set('Range', 'bytes=0-1023');
@@ -145,7 +144,7 @@ final class RangeStreamResponderFileTest extends TestCase
         } finally {
             @unlink($plain);
             @unlink($storage);
-            @unlink($storage.'.cvf2idx');
+            @unlink($storage.'.cvf3idx');
         }
     }
 

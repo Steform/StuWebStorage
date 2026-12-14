@@ -102,6 +102,7 @@ security:
     resend_wait: 'Erneut senden in %seconds% s'
     resend_error: 'Der Code kann derzeit nicht erneut gesendet werden.'
 auth:
+  password_changed_relogin: 'Ihr Passwort wurde geaendert. Melden Sie sich erneut an.'
   totp:
     challenge:
       invalid_payload: 'E-Mail ist erforderlich, um einen TOTP-Code zu senden.'
@@ -1185,7 +1186,7 @@ invite:
   email_send_failed: 'Einladungs-E-Mail konnte nicht gesendet werden.'
   rate_limited: 'Zu viele Versuche. Bitte spaeter erneut versuchen.'
   activate:
-    success: 'Aktivierung abgeschlossen. Sie koennen sich jetzt anmelden.'
+    success: 'Aktivierung abgeschlossen. Bitte erneut anmelden.'
     invalid_or_expired: 'Der Link ist ungueltig, abgelaufen oder bereits verwendet.'
     password_required: 'Passwort ist erforderlich.'
     meta:
@@ -1197,7 +1198,7 @@ invite:
 password_reset:
   invalid_payload: 'Ungueltige Daten.'
   requested: 'Wenn ein aktives Konto mit dieser E-Mail existiert, wurde ein Reset-Link gesendet.'
-  completed: 'Passwort aktualisiert. Sie koennen sich jetzt anmelden.'
+  completed: 'Passwort aktualisiert. Bitte erneut anmelden.'
   invalid_or_expired: 'Der Link ist ungueltig, abgelaufen oder bereits verwendet.'
   password_required: 'Passwort ist erforderlich.'
   email_send_failed: 'Die Reset-E-Mail konnte nicht gesendet werden.'
@@ -1321,3 +1322,22 @@ storage:
       bypass_note_label: 'Umgehungsnotiz'
       bypass_note_help: 'Besucher muessen diese Notiz exakt eingeben (24 h pro Sitzung).'
       save: 'Sperre speichern'
+
+zk:
+  vault:
+    title: 'File vault'
+    intro: 'This secret is separate from the account password. It never leaves this page. Without it, and without the recovery code, files encrypted here stay unreadable, including for an administrator.'
+    fingerprint: 'Fingerabdruck der Skripte, die dieser Tab empfangen hat. Vergleichen Sie ihn mit dem Release des Depots, gelesen ausserhalb dieser Website. Ein hier angezeigter Hash beweist nicht, dass der Server ehrlich ist.'
+    fingerprint_missing: 'The script fingerprint is missing. The secret stays disabled.'
+    fingerprint_compared: 'Der angezeigte Fingerabdruck ist derselbe wie der Release des Depots, gelesen ausserhalb dieser Website.'
+    secret_label: 'Vault secret'
+    recovery_input: 'Recovery code'
+    create: 'Create the vault'
+    unlock: 'Unlock the vault'
+    failed: 'The vault could not be opened.'
+    recovery_once: 'Copy this code now. It will not be shown again. It opens the vault if you forget the secret.'
+    recovery_copied: 'I copied it'
+    later: 'Later'
+  vault_locked: 'Entsperren Sie den Datei-Tresor vor dem Hochladen.'
+  preview_failed: 'Die Vorschau konnte nicht entschlüsselt werden.'
+  too_large: 'Diese Auswahl übersteigt 512 MiB Klartext. Laden Sie die Dateien einzeln herunter.'

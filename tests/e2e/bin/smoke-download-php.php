@@ -16,7 +16,6 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
 use App\Service\Download\VirtualZipLayout;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use Symfony\Component\Dotenv\Dotenv;
 
 require dirname(__DIR__, 3).'/vendor/autoload.php';
@@ -67,11 +66,10 @@ $expectedSha = hash_final($sha);
 $expectedCrc = (int) hexdec(hash_final($crc));
 
 $enc = new FileEncryptionService($key);
-$index = new V2SegmentIndexService($enc);
-$reader = new EncryptedRangeReader($enc, $index);
+$reader = new EncryptedRangeReader($enc);
 
 echo "Encrypting...\n";
-$fingerprints = $enc->encryptPlainFileToV2Storage($plainPath, $cipherPath);
+$fingerprints = $enc->encryptPlainFileToV3Storage($plainPath, $cipherPath);
 if ($fingerprints['content_sha256'] !== $expectedSha) {
     fwrite(STDERR, "Fingerprint SHA mismatch during encrypt\n");
     exit(1);

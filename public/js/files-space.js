@@ -435,8 +435,14 @@
         if (context.isCancelled()) {
             return Promise.resolve({ ok: false, message: '', cancelled: true });
         }
+        var vaultRegion = document.getElementById('files-live-region');
+        if (vaultRegion && vaultRegion.getAttribute('data-zk-vault') === '1' && (!window.Zk01 || !window.Zk01.hasVaultKey())) {
+            return Promise.resolve({ ok: false, message: msg('msgVaultLocked') || 'zk.vault_locked' });
+        }
 
         syncUploadTargetFolderInput(context.formEl);
+        var uploadSize = file.size;
+        var zkPrepared = null;
         var fdSession = new FormData();
         fdSession.append('expected_bytes', String(file.size));
         fdSession.append('original_name', file.name);
@@ -455,6 +461,14 @@
         }
         appendRetainFields(fdSession);
 
+        var startup = (window.Zk01 && Zk01.hasVaultKey()) ? Zk01.prepareFile(file) : Promise.resolve(null);
+        return startup.then(function (prepared) {
+        zkPrepared = prepared;
+        if (zkPrepared) {
+            uploadSize = zkPrepared.cipherSize;
+            fdSession.set('expected_bytes', String(uploadSize));
+            fdSession.append('format', 'zk01');
+        }
         return fetch(sessionUrl, {
             method: 'POST',
             body: fdSession,
@@ -610,8 +624,9 @@
                     if (context.isCancelled()) {
                         return Promise.reject(new Error('__upload_cancelled__'));
                     }
-                    var end = Math.min(offset + chunkSz, file.size);
-                    var blob = file.slice(offset, end);
+                    var end = Math.min(offset + chunkSz, uploadSize);
+                    var blobPromise = zkPrepared ? zkPrepared.read(offset, end) : Promise.resolve(file.slice(offset, end));
+                    return blobPromise.then(function (blob) {
                     var startedAt = Date.now();
                     return new Promise(function (resolve, reject) {
                         var xhr = new XMLHttpRequest();
@@ -622,8 +637,8 @@
                         xhr.responseType = 'text';
                         var chunkStart = offset;
                         xhr.upload.onprogress = function (e) {
-                            if (e.lengthComputable && file.size > 0 && typeof context.onFileProgress === 'function') {
-                                context.onFileProgress(chunkStart + e.loaded, file.size);
+                            if (e.lengthComputable && uploadSize > 0 && typeof context.onFileProgress === 'function') {
+                                context.onFileProgress(chunkStart + e.loaded, uploadSize);
                             }
                         };
                         xhr.onload = function () {
@@ -697,6 +712,7 @@
                         appendRetainFields(fdC, true);
                         xhr.send(fdC);
                     });
+                    });
                 }
 
                 /**
@@ -706,7 +722,7 @@
                     if (context.isCancelled()) {
                         return Promise.reject(new Error('__upload_cancelled__'));
                     }
-                    if (offset >= file.size) {
+                    if (offset >= uploadSize) {
                         return Promise.resolve();
                     }
 
@@ -741,6 +757,22 @@
                     }).then(function (res) {
                         return parseFetchJsonResponse(res);
                     }).then(function (pack) {
+                        if (pack.json && pack.json.format === 'zk01' && zkPrepared) {
+                            return Zk01.storeOwnerWrap(pack.json.sharedFileId, csrf, zkPrepared.wrapFor).then(function () {
+                                var folderId = Number(pack.json.folderId || 0);
+                                if (folderId < 1) {
+                                    return { ok: true, message: '', zk01: true, uploadId: uploadId };
+                                }
+
+                                return Zk01.shareStoredFile(
+                                    pack.json.sharedFileId,
+                                    csrf,
+                                    '/files/folder/' + String(folderId) + '/zk-recipients'
+                                ).then(function () {
+                                    return { ok: true, message: '', zk01: true, uploadId: uploadId };
+                                });
+                            });
+                        }
                         if (!pack.json || pack.json.status !== 'ok' || !pack.json.task) {
                             throw new Error(diagnoseUploadHttpError(pack, msg));
                         }
@@ -789,6 +821,7 @@
                 }
                 return { ok: false, message: err && err.message ? err.message : msg('msgXhrNetworkError') };
             });
+        });
     }
 
     /**
@@ -962,6 +995,16 @@
                     }
                     markFrom(index, 'error', entry.error);
                     return finishSummary();
+                }
+                if (result && result.ok && result.zk01) {
+                    entry.state = 'done';
+                    entry.uploadBytes = Math.max(Number(entry.uploadBytes) || 0, Number(entry.size) || 0);
+                    entry.encryptBytes = entry.uploadBytes;
+                    okCount += 1;
+                    if (typeof context.onFileStateChange === 'function') {
+                        context.onFileStateChange(currentIndex, 'done', '');
+                    }
+                    return runNext();
                 }
                 if (result && result.empty) {
                     entry.state = 'done';
@@ -6325,6 +6368,9 @@
         if (!modalEl || !formEl) {
             return;
         }
+        var publicMarker = document.querySelector('[data-files-row-id="' + String(fileId || '') + '"][data-storage-format]');
+        formEl.dataset.zkFileId = mode === 'single' && fileId ? String(fileId) : '';
+        formEl.dataset.storageFormat = publicMarker ? (publicMarker.getAttribute('data-storage-format') || '') : '';
         var shareContext = buildFrontShareContext({
             mode: mode,
             explicitSubjectUserId: typeof subjectUserId === 'string' ? subjectUserId : '',
@@ -6490,6 +6536,9 @@
         if (!modalEl || !formEl) {
             return;
         }
+        var friendsMarker = document.querySelector('[data-files-row-id="' + String(fileId || '') + '"][data-storage-format]');
+        formEl.dataset.zkFileId = mode === 'single' && fileId ? String(fileId) : '';
+        formEl.dataset.storageFormat = friendsMarker ? (friendsMarker.getAttribute('data-storage-format') || '') : '';
         var explicitSubject = typeof subjectUserId === 'string' ? subjectUserId.trim() : '';
         if (explicitSubject === '') {
             var activeSubject = getSubjectUserIdFromActivePane();
@@ -6864,6 +6913,23 @@
             params.set('public_password_enabled', pubPwd.checked ? '1' : '0');
         }
         var action = formEl.action || window.location.href;
+        var zkShareReady = Promise.resolve();
+        if (formEl.id === 'files-share-public-form'
+            && formEl.dataset.storageFormat === 'zk01'
+            && params.get('public_password_enabled') === '1'
+            && window.ZkSharePassword) {
+            var zkPassword = window.prompt('Mot de passe du lien');
+            if (!zkPassword) {
+                return;
+            }
+            params.set('public_password_enabled', '0');
+            zkShareReady = window.ZkSharePassword.store(
+                Number(formEl.dataset.zkFileId || '0'),
+                window.ZkSharePassword.uploadCsrf(),
+                zkPassword
+            );
+        }
+        zkShareReady.then(function () {
         fetch(action, {
             method: 'POST',
             body: params,
@@ -6896,7 +6962,28 @@
                         }
                     }
                     if (searchInput) {
-                        runPartialFetch(searchInput.value.trim());
+                        var refreshListing = function () {
+                            runPartialFetch(searchInput.value.trim());
+                        };
+                        if (formEl.id === 'files-share-friends-form'
+                            && formEl.dataset.storageFormat === 'zk01'
+                            && window.Zk01
+                            && window.ZkSharePassword) {
+                            window.Zk01.shareStoredFile(
+                                Number(formEl.dataset.zkFileId || '0'),
+                                window.ZkSharePassword.uploadCsrf(),
+                                '/files/' + String(formEl.dataset.zkFileId || '0') + '/zk-recipients'
+                            ).then(refreshListing).catch(function () {
+                                var shareErr = modalRoot.querySelector('[data-files-share-friends-error]');
+                                if (shareErr) {
+                                    shareErr.textContent = 'zk.share_failed';
+                                    shareErr.classList.remove('d-none');
+                                }
+                                refreshListing();
+                            });
+                            return;
+                        }
+                        refreshListing();
                     }
                     return;
                 }
@@ -6919,6 +7006,16 @@
                     }
                 }
             });
+        }).catch(function () {
+            var modalRoot = formEl.closest('.modal');
+            if (modalRoot) {
+                var err = modalRoot.querySelector('[data-files-share-public-error], [data-files-share-friends-error]');
+                if (err) {
+                    err.textContent = 'zk.share_failed';
+                    err.classList.remove('d-none');
+                }
+            }
+        });
     }
 
     document.addEventListener('change', function (e) {
@@ -7280,6 +7377,7 @@
                 fileId: editFileId,
                 fileName: rowEditText.getAttribute('data-files-row-name') || '',
                 extension: rowEditText.getAttribute('data-files-row-ext') || '',
+                storageFormat: rowEditText.getAttribute('data-storage-format') || 'server',
             });
             return;
         }
@@ -7400,23 +7498,33 @@
                 announceCopy(msgBad, 'danger');
                 return;
             }
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                navigator.clipboard.writeText(publicUrl).then(function () {
-                    announceCopy(msgOk, 'success');
-                }).catch(function () {
-                    if (copyTextWithExecCommand(publicUrl)) {
-                        announceCopy(msgOk, 'success');
-                    } else {
-                        announceCopy(msgBad, 'danger');
-                    }
+            var urlReady = Promise.resolve(publicUrl);
+            if (copyPubResolved.getAttribute('data-storage-format') === 'zk01' && window.Zk01) {
+                urlReady = window.Zk01.publicFragment(Number(copyPubResolved.getAttribute('data-files-row-id') || '0')).then(function (fragment) {
+                    return publicUrl.split('#')[0] + '#' + fragment;
                 });
-            } else {
-                if (copyTextWithExecCommand(publicUrl)) {
+            }
+            urlReady.then(function (finalUrl) {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                    navigator.clipboard.writeText(finalUrl).then(function () {
+                        announceCopy(msgOk, 'success');
+                    }).catch(function () {
+                        if (copyTextWithExecCommand(finalUrl)) {
+                            announceCopy(msgOk, 'success');
+                        } else {
+                            announceCopy(msgBad, 'danger');
+                        }
+                    });
+                    return;
+                }
+                if (copyTextWithExecCommand(finalUrl)) {
                     announceCopy(msgOk, 'success');
                 } else {
                     announceCopy(msgBad, 'danger');
                 }
-            }
+            }).catch(function () {
+                announceCopy(msgBad, 'danger');
+            });
         }
         var copyPubPwdFile = event.target && event.target.closest
             ? event.target.closest('[data-files-row-action="copy-public-link-with-password"]')
@@ -7471,6 +7579,21 @@
                 );
                 if (cfid < 1 || baseFileUrl === '') {
                     announceCopyPw(msgBadPw, 'danger');
+                    return;
+                }
+                if (copyPubPwdFile.getAttribute('data-storage-format') === 'zk01' && window.ZkSharePassword) {
+                    var zkLinkPassword = window.prompt('Mot de passe du lien');
+                    if (!zkLinkPassword) {
+                        announceCopyPw(msgBadPw, 'danger');
+                        return;
+                    }
+                    window.ZkSharePassword.store(cfid, window.ZkSharePassword.uploadCsrf(), zkLinkPassword).then(function () {
+                        return tryClipboardPw(baseFileUrl);
+                    }).then(function (ok) {
+                        announceCopyPw(ok ? msgOkPw : msgBadPw, ok ? 'success' : 'danger');
+                    }).catch(function () {
+                        announceCopyPw(msgBadPw, 'danger');
+                    });
                     return;
                 }
                 fetch(appendShareContextQuery('/files/' + String(cfid) + '/properties', buildFrontShareContext({
@@ -7560,7 +7683,19 @@
         }
         window.FilesArchiveFlow.downloadSelectionAsZip(fileIds, selectedFolderIds, selectionContext).catch(function (error) {
             var liveRegionNode = document.getElementById('files-live-region');
-            var msg = (error && error.message) || (liveRegionNode ? liveRegionNode.getAttribute('data-files-msg-archive-failed') || '' : '');
+            var code = (error && error.message) || '';
+            var msg = code;
+            if (liveRegionNode) {
+                if (code === 'zk.vault_locked') {
+                    msg = liveRegionNode.getAttribute('data-msg-vault-locked') || code;
+                } else if (code === 'zk.too_large') {
+                    msg = liveRegionNode.getAttribute('data-msg-zk-too-large') || code;
+                } else if (code === 'zk.preview_failed' || code === 'zk.download_failed') {
+                    msg = liveRegionNode.getAttribute('data-msg-zk-preview-failed') || code;
+                } else if (code === '') {
+                    msg = liveRegionNode.getAttribute('data-files-msg-archive-failed') || '';
+                }
+            }
             if (msg !== '' && typeof pushFilesToast === 'function') {
                 pushFilesToast(msg, 'danger');
             }
@@ -9499,6 +9634,14 @@
         }
         event.preventDefault();
         var tokenUrl = grantUrlTemplate.replace('999999', String(fileId));
+        if (link.getAttribute('data-storage-format') === 'zk01' && window.Zk01) {
+            window.Zk01.saveOwnedDownload(fileId, tokenUrl, csrfToken, link.getAttribute('data-files-download-name') || '', fileBytes).catch(function () {
+                if (liveRegionNode) {
+                    liveRegionNode.textContent = 'zk.download_failed';
+                }
+            });
+            return;
+        }
         var fileName = link.getAttribute('data-files-download-name') || '';
         if (!window.FilesDownloadLauncher) {
             return;

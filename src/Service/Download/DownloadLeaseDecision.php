@@ -17,6 +17,7 @@ final readonly class DownloadLeaseDecision
      * @param int $httpStatus HTTP status when denied, 200 when allowed.
      * @param string|null $errorCode Machine code when denied.
      * @param bool $persisted Whether the lease row was written.
+     * @param string|null $holder Browser secret to set on the response, when binding is on.
      * @date 2026-11-27
      * @author Stephane H.
      */
@@ -25,6 +26,7 @@ final readonly class DownloadLeaseDecision
         public int $httpStatus,
         public ?string $errorCode,
         public bool $persisted,
+        public ?string $holder = null,
     ) {
     }
 }

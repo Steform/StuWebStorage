@@ -50,7 +50,7 @@ final class DownloadArchiveService
         private readonly FileEncryptionService $fileEncryptionService,
         private readonly EntityManagerInterface $entityManager,
         private readonly DatabaseConnectionGuardian $databaseConnectionGuardian,
-        private readonly int $archiveTtlSeconds = 604800,
+        private readonly int $archiveTtlSeconds = 172800,
         private readonly int $maxTotalBytes = 0,
         private readonly int $maxEntries = 10000,
         private readonly int $tickSeconds = 20,
@@ -132,7 +132,6 @@ final class DownloadArchiveService
                 ++$skipped;
                 continue;
             }
-
             $rawEntryName = (string) $sharedFile->getOriginalFileName();
             $selectedFolderId = (int) ($fileContext['selectedFolderId'] ?? 0);
             if ($selectedFolderId > 0 && isset($selectedFolderRoots[$selectedFolderId])) {
@@ -152,7 +151,27 @@ final class DownloadArchiveService
                 'size' => $size,
                 'mtime' => $sharedFile->getUpdatedAt()->getTimestamp(),
                 'crc32' => $sharedFile->getContentCrc32(),
+                'storageFormat' => $sharedFile->isZk01() ? 'zk01' : 'server',
             ];
+        }
+
+        foreach ($entries as $entry) {
+            if (($entry['storageFormat'] ?? 'server') === 'zk01') {
+                $clientEntries = [];
+                foreach ($entries as $row) {
+                    $clientEntries[] = [
+                        'fileId' => (int) $row['fileId'],
+                        'entryName' => (string) $row['entryName'],
+                        'size' => (int) $row['size'],
+                        'storageFormat' => (string) ($row['storageFormat'] ?? 'server'),
+                    ];
+                }
+                throw new ClientZipRequiredException(
+                    $clientEntries,
+                    $payloadBytes,
+                    'files-selection-'.(new \DateTimeImmutable())->format('Ymd-Hi').'.zip',
+                );
+            }
         }
 
         return $this->persistArchive(

@@ -40,6 +40,9 @@ class LoginTotpChallenge
     #[ORM\Column(type: 'integer', options: ['default' => 0])]
     private int $resendCount = 0;
 
+    #[ORM\Column(type: 'integer', options: ['default' => 0])]
+    private int $failedAttemptCount = 0;
+
     /**
      * @brief Build login TOTP challenge.
      * @param string $identity Login identity.
@@ -242,5 +245,27 @@ class LoginTotpChallenge
         $this->expiresAt = $expiresAt;
         $this->lastSentAt = $sentAt;
         $this->resendCount++;
+    }
+
+    /**
+     * @brief Get the number of wrong codes already submitted for this challenge.
+     * @return int Failed attempt count.
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function getFailedAttemptCount(): int
+    {
+        return $this->failedAttemptCount;
+    }
+
+    /**
+     * @brief Record one wrong code. A resend does not clear this count.
+     * @return void
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function registerFailedAttempt(): void
+    {
+        $this->failedAttemptCount++;
     }
 }

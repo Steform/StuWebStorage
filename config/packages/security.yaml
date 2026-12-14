@@ -31,6 +31,11 @@ security:
         secret: '%kernel.secret%'
         lifetime: 2592000
         path: /
+        signature_properties:
+          - password
+          - sessionVersion
+        token_provider:
+          doctrine: true
       logout:
         path: app_logout
         target: app_home

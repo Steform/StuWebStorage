@@ -37,8 +37,12 @@ use App\Service\File\FilesQueryScopeResolver;
 use App\Service\File\FilesUiPreferenceService;
 use App\Service\File\UserFilesPaneBuilderService;
 use App\Service\File\SharedFileContentUpdateService;
+use App\Service\File\Zk01ContentReplaceService;
 use App\Service\File\UserStorageQuotaService;
 use App\Service\File\ZipExtractLimitsResolver;
+use App\Entity\ZkFileKey;
+use App\Service\File\Zk01Framing;
+use App\Service\File\Zk01UploadPublisher;
 use App\Service\File\ZipExtractService;
 use App\Service\Format\BinaryByteFormatter;
 use App\Service\File\FileEncryptionService;
@@ -182,6 +186,7 @@ class FilesController extends AbstractController
         private readonly ZipExtractLimitsResolver $zipExtractLimitsResolver,
         private readonly UserStorageQuotaService $userStorageQuotaService,
         private readonly SharedFileContentUpdateService $sharedFileContentUpdateService,
+        private readonly Zk01ContentReplaceService $zk01ContentReplaceService,
         private readonly FilesQueryScopeResolver $filesQueryScopeResolver,
         private readonly FilesUiPreferenceService $filesUiPreferenceService,
         private readonly UserFilesPaneBuilderService $userFilesPaneBuilderService,
@@ -193,6 +198,7 @@ class FilesController extends AbstractController
         private readonly EncryptedRangeReader $encryptedRangeReader,
         private readonly RangeStreamResponder $rangeStreamResponder,
         private readonly DownloadArchiveService $downloadArchiveService,
+        private readonly Zk01UploadPublisher $zk01UploadPublisher,
         private readonly string $projectDir,
         private readonly TranslatorInterface $translator,
         private readonly int $uploadMaxConcurrentBatches,
@@ -1432,7 +1438,7 @@ class FilesController extends AbstractController
         $absolutePath = $absoluteDir.'/'.$storageName;
 
         try {
-            $encrypted = $this->fileEncryptionService->encryptPlainFileToV2Storage($plainPath, $absolutePath);
+            $encrypted = $this->fileEncryptionService->encryptPlainFileToV3Storage($plainPath, $absolutePath);
             $plainLen = (int) $encrypted['plain_total'];
         } catch (\RuntimeException) {
             return $this->uploadJsonErrorOrRedirect($request, $translator, 'files.flash.storage_failed');
@@ -1506,6 +1512,10 @@ class FilesController extends AbstractController
         $batchId = $batchId !== '' ? $batchId : null;
         $clientKey = trim((string) $request->request->get('client_key', ''));
         $clientKey = $clientKey !== '' ? $clientKey : null;
+        $storageFormat = strtolower(trim((string) $request->request->get('format', 'server')));
+        if ($storageFormat === '') {
+            $storageFormat = 'server';
+        }
         if ($batchId !== null) {
             try {
                 $this->uploadBatchService->assertAcceptingSessions($ownerId, $batchId);
@@ -1543,7 +1553,8 @@ class FilesController extends AbstractController
                 $fallback,
                 $previousUploadId,
                 $batchId,
-                $clientKey
+                $clientKey,
+                $storageFormat,
             );
         } catch (\RuntimeException $e) {
             $this->logUploadHttpFailure('upload.session.failed', $e, $request, $ownerId, [
@@ -1839,6 +1850,27 @@ class FilesController extends AbstractController
         }
 
         $maxUploadBytes = $this->resolveAppMaxUploadBytes();
+        $session = $this->chunkedUploadService->loadSessionMeta($ownerId, $uploadId);
+        if (is_array($session) && ($session['format'] ?? '') === 'zk01') {
+            try {
+                $sharedFile = $this->zk01UploadPublisher->publish($ownerId, $uploadId, $maxUploadBytes);
+            } catch (\RuntimeException $e) {
+                $this->logUploadHttpFailure('upload.finalize.zk01', $e, $request, $ownerId, [
+                    'upload_id' => $uploadId,
+                ]);
+
+                return $this->chunkUploadJsonOrRedirect($request, $translator, $this->mapChunkExceptionToFlashKey($e), 400);
+            }
+
+            return new JsonResponse([
+                'status' => 'ok',
+                'format' => 'zk01',
+                'sharedFileId' => (int) $sharedFile->getId(),
+                'folderId' => $sharedFile->getFolder()?->getId(),
+                'plainBytes' => $sharedFile->getByteSize(),
+                'keyRequired' => true,
+            ]);
+        }
 
         try {
             $task = $this->uploadFinalizeOrchestrationService->finalizeAndStartEncrypt($ownerId, $uploadId, $maxUploadBytes);
@@ -1851,6 +1883,63 @@ class FilesController extends AbstractController
         }
 
         return new JsonResponse(['status' => 'ok', 'task' => $task]);
+    }
+
+    /**
+     * @brief Store the owner envelope of a ZK01 file key. The server does not open it.
+     * @param Request $request HTTP request. Field wrap is base64url of the 61-byte envelope.
+     * @param int $id Shared file identifier.
+     * @return JsonResponse
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    #[Route('/files/{id}/zk-key', name: 'files_zk_key', methods: ['POST'], requirements: ['id' => '\d+'])]
+    #[IsGranted('ROLE_SHARE_SEND')]
+    public function storeZkFileKey(Request $request, int $id): JsonResponse
+    {
+        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_UPLOAD, (string) $request->request->get('_csrf_token', '')))) {
+            return new JsonResponse(['status' => 'error', 'message' => 'files.flash.csrf_invalid'], 403);
+        }
+        /** @var User $user */
+        $user = $this->getUser();
+        $sharedFile = $this->sharedFileRepository->find($id);
+        if (!$sharedFile instanceof SharedFile || !$sharedFile->isZk01()) {
+            return new JsonResponse(['status' => 'error', 'message' => 'files.flash.not_found'], 404);
+        }
+        if (!$this->canActorMutateOwnedSharedFile($user, $sharedFile)) {
+            return new JsonResponse(['status' => 'error', 'message' => 'files.flash.not_owner'], 403);
+        }
+        $wrap = trim((string) $request->request->get('wrap', ''));
+        if (!$this->isZkOwnerWrap($wrap)) {
+            return new JsonResponse(['status' => 'error', 'message' => 'zk.framing_invalid'], 400);
+        }
+        $existing = $this->entityManager->getRepository(ZkFileKey::class)->findOneBy(['sharedFileId' => $id]);
+        if ($existing instanceof ZkFileKey) {
+            $existing->setOwnerWrap($wrap);
+        } else {
+            $this->entityManager->persist(new ZkFileKey($id, $wrap));
+        }
+        $this->entityManager->flush();
+
+        return new JsonResponse(['status' => 'ok']);
+    }
+
+    /**
+     * @brief Accept a base64url envelope of 61 bytes, version 1.
+     * @param string $wrap Client envelope.
+     * @return bool
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    private function isZkOwnerWrap(string $wrap): bool
+    {
+        if ($wrap === '' || !preg_match('/^[A-Za-z0-9_-]+$/', $wrap)) {
+            return false;
+        }
+        $padded = $wrap.str_repeat('=', (4 - strlen($wrap) % 4) % 4);
+        $raw = base64_decode(strtr($padded, '-_', '+/'), true);
+
+        return is_string($raw) && strlen($raw) === 61 && ord($raw[0]) === Zk01Framing::VERSION;
     }
 
     /**
@@ -2203,6 +2292,9 @@ class FilesController extends AbstractController
         if (!$sharedFile instanceof SharedFile) {
             return new JsonResponse(['status' => 'error', 'message_key' => 'files.flash.not_found'], 404);
         }
+        if ($sharedFile->isZk01()) {
+            return new JsonResponse(['status' => 'error', 'message' => Zk01Framing::EXCEPTION_BLIND], 409);
+        }
         if (!$this->canActorMutateOwnedSharedFile($user, $sharedFile)) {
             return new JsonResponse(['status' => 'error', 'message_key' => 'files.flash.not_owner'], 403);
         }
@@ -2261,6 +2353,9 @@ class FilesController extends AbstractController
         }
         if (!$this->canActorMutateOwnedSharedFile($user, $sharedFile)) {
             return $this->extractJsonOrRedirect($request, $translator, 'files.flash.not_owner', 403);
+        }
+        if ($sharedFile->isZk01()) {
+            return new JsonResponse(['status' => 'error', 'message' => Zk01Framing::EXCEPTION_BLIND], 409);
         }
 
         $mode = trim((string) $request->request->get('mode', ZipExtractService::MODE_HERE));
@@ -2446,6 +2541,7 @@ class FilesController extends AbstractController
             'chunk_upload.incomplete' => 'files.flash.upload_invalid',
             'chunk_upload.name_conflict' => 'files.flash.upload_name_conflict',
             'chunk_upload.path_invalid' => 'files.flash.upload_path_invalid',
+            'chunk_upload.format_invalid', 'zk.framing_invalid' => 'files.flash.upload_invalid',
             'chunk_upload.part_missing' => 'files.flash.upload_invalid',
             'chunk_upload.cancelled' => 'files.flash.upload_cancelled',
             'upload_encrypt.not_found' => 'files.flash.upload_invalid',
@@ -2471,6 +2567,7 @@ class FilesController extends AbstractController
             SharedFileContentUpdateService::EXCEPTION_TOO_LARGE => 'files.flash.content_too_large',
             SharedFileContentUpdateService::EXCEPTION_INVALID_UTF8 => 'files.flash.content_invalid_utf8',
             UserStorageQuotaService::EXCEPTION_QUOTA_EXCEEDED => 'files.flash.quota_exceeded',
+            Zk01Framing::EXCEPTION_INVALID => 'files.flash.content_save_failed',
             default => 'files.flash.content_save_failed',
         };
     }
@@ -2489,6 +2586,7 @@ class FilesController extends AbstractController
             SharedFileContentUpdateService::EXCEPTION_INVALID_UTF8 => 422,
             SharedFileContentUpdateService::EXCEPTION_TOO_LARGE,
             UserStorageQuotaService::EXCEPTION_QUOTA_EXCEEDED => 413,
+            Zk01Framing::EXCEPTION_INVALID => 400,
             default => 500,
         };
     }
@@ -3934,6 +4032,80 @@ class FilesController extends AbstractController
     }
 
     /**
+     * @brief Replace ZK01 ciphertext for an owned text file. The body is already encrypted.
+     * @param Request $request Raw ZK01 bytes.
+     * @param TranslatorInterface $translator Translator for JSON errors.
+     * @param int $id Shared file identifier.
+     * @return JsonResponse
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    #[Route('/files/{id}/zk-content', name: 'files_zk_content_save', methods: ['POST'], requirements: ['id' => '\d+'])]
+    #[IsGranted('ROLE_SHARE_SEND')]
+    public function saveZkFileContent(Request $request, TranslatorInterface $translator, int $id): JsonResponse
+    {
+        $csrfToken = (string) $request->headers->get('X-CSRF-Token', '');
+        if ($csrfToken === '') {
+            $csrfToken = (string) $request->request->get('_csrf_token', '');
+        }
+        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_CONTENT_EDIT, $csrfToken))) {
+            return new JsonResponse([
+                'status' => 'error',
+                'message' => $translator->trans('files.flash.csrf_invalid', [], 'messages'),
+            ], 400);
+        }
+
+        $sharedFile = $this->sharedFileRepository->find($id);
+        /** @var User $user */
+        $user = $this->getUser();
+        if (!$sharedFile instanceof SharedFile || !$this->canActorMutateOwnedSharedFile($user, $sharedFile)) {
+            return new JsonResponse([
+                'status' => 'error',
+                'message' => $translator->trans('files.flash.not_owner', [], 'messages'),
+            ], 403);
+        }
+        if (!$sharedFile->isZk01()) {
+            return new JsonResponse([
+                'status' => 'error',
+                'message' => $translator->trans('files.flash.content_save_failed', [], 'messages'),
+            ], 409);
+        }
+        $extension = strtolower($sharedFile->getFileExtension());
+        if (!in_array($extension, SharedFileContentUpdateService::EDITABLE_TEXT_EXTENSIONS, true)) {
+            return new JsonResponse([
+                'status' => 'error',
+                'message' => $translator->trans('files.flash.content_extension_not_allowed', [], 'messages'),
+            ], 422);
+        }
+
+        try {
+            $newByteSize = $this->zk01ContentReplaceService->replaceCipher(
+                $sharedFile,
+                $request->getContent(),
+                $sharedFile->getOwnerUserId(),
+            );
+        } catch (\RuntimeException $e) {
+            $flashKey = $this->mapContentEditExceptionToFlashKey($e);
+
+            return new JsonResponse([
+                'status' => 'error',
+                'message' => $translator->trans($flashKey, [], 'messages'),
+            ], $this->mapContentEditExceptionToStatusCode($e));
+        }
+
+        $this->entityManager->flush();
+
+        return new JsonResponse([
+            'status' => 'ok',
+            'id' => $id,
+            'byte_size' => $newByteSize,
+            'byte_size_formatted' => $this->binaryByteFormatter->format($newByteSize),
+            'updated_at' => $sharedFile->getUpdatedAt()->format(DATE_ATOM),
+            'message' => $translator->trans('files.flash.content_saved', [], 'messages'),
+        ]);
+    }
+
+    /**
      * @brief Rename an owned folder and allow admins to target another owner's folder in godview.
      * @param Request $request HTTP request.
      * @param TranslatorInterface $translator Translator for JSON feedback messages.
@@ -4211,7 +4383,6 @@ class FilesController extends AbstractController
             return $this->extractJsonOrRedirect($request, $this->translator, 'files.flash.csrf_invalid', 403);
         }
 
-        try {
         $sharedFile = $this->sharedFileRepository->find($id);
         if (!$sharedFile instanceof SharedFile) {
             return $this->extractJsonOrRedirect($request, $this->translator, 'files.flash.not_found', 404);
@@ -4252,26 +4423,6 @@ class FilesController extends AbstractController
             'file_name' => $sharedFile->getOriginalFileName(),
             'expires_in' => $this->downloadGrantService->getHardCapSeconds(),
         ]);
-        } catch (\Throwable $downloadTokenError) {
-            // #region agent log
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-                'sessionId' => '4c097e',
-                'runId' => 'pre-fix',
-                'hypothesisId' => 'E',
-                'location' => 'FilesController.php:issueDownloadToken',
-                'message' => 'download token failed',
-                'data' => [
-                    'id' => $id,
-                    'class' => $downloadTokenError::class,
-                    'error' => substr($downloadTokenError->getMessage(), 0, 400),
-                    'file' => basename($downloadTokenError->getFile()),
-                    'line' => $downloadTokenError->getLine(),
-                ],
-                'timestamp' => (int) round(microtime(true) * 1000),
-            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
-            // #endregion
-            throw $downloadTokenError;
-        }
     }
 
     /**
@@ -4295,6 +4446,9 @@ class FilesController extends AbstractController
         $user = $this->getUser();
         if (!$this->canUserDownloadSharedFile($user, $sharedFile)) {
             throw $this->createAccessDeniedException();
+        }
+        if ($sharedFile->isZk01()) {
+            return new Response(Zk01Framing::EXCEPTION_BLIND, 409);
         }
 
         $ext = strtolower($sharedFile->getFileExtension());

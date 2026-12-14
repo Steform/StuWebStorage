@@ -64,31 +64,7 @@
                         class="files-mobile-list__icon files-row-clickable flex-shrink-0{% if isListPreviewable %} files-col-icon--previewable{% endif %}"
                         data-files-col="type"
                         data-files-row-target="{{ file.id }}"
-                        {% if isListPreviewable %}
-                        data-files-media-preview-trigger
-                        {% if isListImage %}
-                        data-src="{{ path('files_download', { id: file.id }) }}"
-                        data-media-preview-type="image"
-                        data-title="{{ file.originalFileName }}"
-                        data-alt="{{ file.originalFileName }}"
-                        {% elseif isListPdf %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="pdf"
-                        data-title="{{ file.originalFileName }}"
-                        {% elseif isListVideo %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="video"
-                        data-title="{{ file.originalFileName }}"
-                        {% elseif isListAudio %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="audio"
-                        data-title="{{ file.originalFileName }}"
-                        {% elseif isListText %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="text"
-                        data-title="{{ file.originalFileName }}"
-                        {% endif %}
-                        {% endif %}
+                        {% include 'files/_listing_preview_attrs.html.twig' with { file: file, ext: ext, isListPreviewable: isListPreviewable, isListImage: isListImage, isListPdf: isListPdf, isListVideo: isListVideo, isListAudio: isListAudio, isListText: isListText, includeOwnedTextAttrs: false } %}
                     >
                         {% include 'components/_file_type_icon.html.twig' with { extension: ext, filename: file.originalFileName, size: 'list' } %}
                     </div>
@@ -96,30 +72,8 @@
                         class="files-mobile-list__name files-row-clickable text-truncate min-w-0{% if isListPreviewable %} files-col-name--previewable{% endif %}"
                         data-files-row-target="{{ file.id }}"
                         title="{{ file.originalFileName }}"
-                        {% if isListPreviewable %}
-                        data-files-media-preview-trigger
-                        {% if isListImage %}
-                        data-src="{{ path('files_download', { id: file.id }) }}"
-                        data-media-preview-type="image"
-                        data-title="{{ file.originalFileName }}"
-                        data-alt="{{ file.originalFileName }}"
-                        {% elseif isListPdf %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="pdf"
-                        data-title="{{ file.originalFileName }}"
-                        {% elseif isListVideo %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="video"
-                        data-title="{{ file.originalFileName }}"
-                        {% elseif isListAudio %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="audio"
-                        data-title="{{ file.originalFileName }}"
-                        {% elseif isListText %}
-                        data-src="{{ path('files_preview', { id: file.id }) }}"
-                        data-media-preview-type="text"
-                        data-title="{{ file.originalFileName }}"
-                        {% endif %}
+                        {% include 'files/_listing_preview_attrs.html.twig' with { file: file, ext: ext, isListPreviewable: isListPreviewable, isListImage: isListImage, isListPdf: isListPdf, isListVideo: isListVideo, isListAudio: isListAudio, isListText: isListText, includeOwnedTextAttrs: false } %}
+                        {% if isListPreviewable and not (file.storageFormat|default('server') == 'zk01' and adminContext|default(false)) %}
                         tabindex="0"
                         role="button"
                         aria-label="{{ 'files.action.preview'|trans({}, 'messages', currentLocale) }}: {{ file.originalFileName }}"

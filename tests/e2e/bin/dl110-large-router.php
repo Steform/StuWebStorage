@@ -8,7 +8,6 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
 use App\Service\Download\RangeStreamResponder;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use App\Tests\Functional\Files\ProbeManagerRegistry;
 use App\Tests\Unit\Service\Audit\CapturingDiagnosticLogger;
 use Symfony\Component\HttpFoundation\Request;
@@ -26,7 +25,7 @@ if ($cipher === '' || $key === '' || $size < 1) {
 }
 
 $encryption = new FileEncryptionService($key);
-$reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+$reader = new EncryptedRangeReader($encryption);
 $shared = new SharedFile(1, $cipher, 'private', 'dl110', 'hundred.bin', $size);
 $logger = new CapturingDiagnosticLogger(new DownloadDiagnosticEventRepository(new ProbeManagerRegistry()), 'dl110');
 $responder = new RangeStreamResponder($logger);

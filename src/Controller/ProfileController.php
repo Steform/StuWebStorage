@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Service\Auth\PasswordChangeReauthenticationService;
 use App\Service\Profile\ProfileUpdateService;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -20,12 +21,15 @@ class ProfileController
     /**
      * @brief Build profile controller.
      * @param ProfileUpdateService $profileUpdateService Profile update service.
+     * @param PasswordChangeReauthenticationService $passwordChangeReauthenticationService Login redirect after a password change.
      * @return void
      * @date 2026-04-23
      * @author Stephane H.
      */
-    public function __construct(private readonly ProfileUpdateService $profileUpdateService)
-    {
+    public function __construct(
+        private readonly ProfileUpdateService $profileUpdateService,
+        private readonly PasswordChangeReauthenticationService $passwordChangeReauthenticationService,
+    ) {
     }
 
     /**
@@ -182,13 +186,14 @@ class ProfileController
             (string) $request->request->get('new_password', ''),
             (string) $request->request->get('password_totp_code', '')
         );
-        if (is_string($errorKey) && $request->hasSession()) {
-            $request->getSession()->getFlashBag()->add('danger', $errorKey);
-        }
-        if ($errorKey === null && $request->hasSession()) {
-            $request->getSession()->getFlashBag()->add('success', 'profile.success.password_updated');
+        if (is_string($errorKey)) {
+            if ($request->hasSession()) {
+                $request->getSession()->getFlashBag()->add('danger', $errorKey);
+            }
+
+            return new RedirectResponse('/profile');
         }
 
-        return new RedirectResponse('/profile');
+        return $this->passwordChangeReauthenticationService->redirectToLogin($request, $user, $request->getLocale());
     }
 }

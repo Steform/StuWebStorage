@@ -16,6 +16,7 @@ use RuntimeException;
  */
 class TotpChallengeService
 {
+    private const MAX_FAILED_CODES = 5;
     /**
      * @brief Build TOTP challenge service.
      * @param LoginTotpChallengeRepository $challengeRepository Challenge repository.
@@ -90,8 +91,18 @@ class TotpChallengeService
             return false;
         }
 
+        if ($challenge->getFailedAttemptCount() >= self::MAX_FAILED_CODES) {
+            return false;
+        }
+
         $isCodeValid = password_verify($code, $challenge->getCodeHash());
         if (!$isCodeValid) {
+            $challenge->registerFailedAttempt();
+            if ($challenge->getFailedAttemptCount() >= self::MAX_FAILED_CODES) {
+                $challenge->consume($now);
+            }
+            $this->entityManager->flush();
+
             return false;
         }
 

@@ -378,6 +378,11 @@ class FriendsShareService
             if (isset($intentUserIds[$granteeUserId])) {
                 continue;
             }
+            if ($existing instanceof ShareGrant) {
+                $this->entityManager->createQuery(
+                    'DELETE FROM App\Entity\ZkFileGrantKey grantKey WHERE grantKey.sharedFileId = :sid AND grantKey.granteeUserId = :gid'
+                )->setParameter('sid', $existing->getSharedFileId())->setParameter('gid', $granteeUserId)->execute();
+            }
             $this->entityManager->remove($existing);
             unset($existingByUserId[$granteeUserId]);
             ++$report['grants_removed'];

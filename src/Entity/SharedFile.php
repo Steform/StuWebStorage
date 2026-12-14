@@ -90,6 +90,12 @@ class SharedFile
     private ?string $contentSha256 = null;
 
     /**
+     * @brief server keeps the CVF path. zk01 is ciphertext the server must not open.
+     */
+    #[ORM\Column(name: 'storage_format', length: 16, options: ['default' => 'server'])]
+    private string $storageFormat = 'server';
+
+    /**
      * @brief Build shared file aggregate.
      * @param int $ownerUserId Owner user identifier.
      * @param string $storagePath Storage path.
@@ -549,6 +555,40 @@ class SharedFile
     public function getByteSize(): int
     {
         return (int) $this->byteSize;
+    }
+
+    /**
+     * @brief Storage format token.
+     * @return string server or zk01.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getStorageFormat(): string
+    {
+        return $this->storageFormat;
+    }
+
+    /**
+     * @brief Whether this row is client ciphertext.
+     * @return bool
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function isZk01(): bool
+    {
+        return $this->storageFormat === 'zk01';
+    }
+
+    /**
+     * @brief Set the storage format token.
+     * @param string $storageFormat server or zk01.
+     * @return void
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function setStorageFormat(string $storageFormat): void
+    {
+        $this->storageFormat = $storageFormat;
     }
 
     /**

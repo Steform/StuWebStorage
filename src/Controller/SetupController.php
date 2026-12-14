@@ -85,7 +85,12 @@ class SetupController
         $user->setRoles(['ROLE_ADMIN', 'ROLE_USER']);
         $user->setTotpEnabled(true);
         $user->setSetupConfirmed(false);
-        $user->setPassword($this->passwordHasher->hashPassword($user, $password));
+        $passwordHash = $this->passwordHasher->hashPassword($user, $password);
+        if ($existing instanceof User) {
+            $user->replacePasswordHash($passwordHash);
+        } else {
+            $user->setPassword($passwordHash);
+        }
         if (!$existing instanceof User) {
             $this->entityManager->persist($user);
         }

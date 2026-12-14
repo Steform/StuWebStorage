@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\Auth\PasswordChangeReauthenticationService;
 use App\Service\Auth\UserInvitationService;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -26,6 +27,7 @@ class InvitationActivationController
      * @param CsrfTokenManagerInterface $csrfTokenManager CSRF token manager.
      * @param RateLimiterFactory $inviteActivationLimiter Invitation activation limiter factory.
      * @param UrlGeneratorInterface $urlGenerator Router URL generator.
+     * @param PasswordChangeReauthenticationService $passwordChangeReauthenticationService Login redirect after a password change.
      * @return void
      * @date 2026-04-28
      * @author Stephane H.
@@ -35,6 +37,7 @@ class InvitationActivationController
         private readonly CsrfTokenManagerInterface $csrfTokenManager,
         private readonly RateLimiterFactory $inviteActivationLimiter,
         private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly PasswordChangeReauthenticationService $passwordChangeReauthenticationService,
     ) {
     }
 
@@ -110,9 +113,7 @@ class InvitationActivationController
             return new RedirectResponse($this->buildActivationUrl($token, $invitationLocale));
         }
 
-        $this->addRequestFlash($request, 'success', 'invite.activate.success');
-
-        return new RedirectResponse($this->urlGenerator->generate('app_login', ['lang' => $activatedLocale]));
+        return $this->passwordChangeReauthenticationService->redirectAfterInvitationToken($request, $token, $activatedLocale);
     }
 
     /**

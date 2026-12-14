@@ -102,6 +102,7 @@ security:
     resend_wait: 'Send igjen om %seconds% s'
     resend_error: 'Kan ikke sende koden pa nytt akkurat na.'
 auth:
+  password_changed_relogin: 'Passordet ditt er endret. Logg inn pa nytt.'
   totp:
     challenge:
       invalid_payload: 'E-post kreves for a sende en TOTP-kode.'
@@ -1185,7 +1186,7 @@ invite:
   email_send_failed: 'Kunne ikke sende invitasjons-eposten.'
   rate_limited: 'For mange forsok. Prov igjen senere.'
   activate:
-    success: 'Aktivering fullført. Du kan nå logge inn.'
+    success: 'Aktivering fullført. Logg inn pa nytt.'
     invalid_or_expired: 'Lenken er ugyldig, utløpt, eller allerede brukt.'
     password_required: 'Passord er påkrevd.'
     meta:
@@ -1197,7 +1198,7 @@ invite:
 password_reset:
   invalid_payload: 'Ugyldige data.'
   requested: 'Hvis en aktiv konto finnes for denne e-posten, er en tilbakestillingslenke sendt.'
-  completed: 'Passord oppdatert. Du kan logge inn naa.'
+  completed: 'Passord oppdatert. Logg inn pa nytt.'
   invalid_or_expired: 'Lenken er ugyldig, utlopt eller allerede brukt.'
   password_required: 'Passord er pakrevd.'
   email_send_failed: 'Kunne ikke sende tilbakestillings-eposten.'
@@ -1321,3 +1322,22 @@ storage:
       bypass_note_label: 'Omgaa-notat'
       bypass_note_help: 'Besokende maa skrive inn dette notatet (24 t per okt).'
       save: 'Lagre laasing'
+
+zk:
+  vault:
+    title: 'File vault'
+    intro: 'This secret is separate from the account password. It never leaves this page. Without it, and without the recovery code, files encrypted here stay unreadable, including for an administrator.'
+    fingerprint: 'Fingeravtrykk av skriptene denne fanen mottok. Sammenlign det med depotutgivelsen, lest utenfor dette nettstedet. Et hash vist her beviser ikke at serveren er ærlig.'
+    fingerprint_missing: 'The script fingerprint is missing. The secret stays disabled.'
+    fingerprint_compared: 'Fingeravtrykket som vises her er det samme som depotutgivelsen, lest utenfor dette nettstedet.'
+    secret_label: 'Vault secret'
+    recovery_input: 'Recovery code'
+    create: 'Create the vault'
+    unlock: 'Unlock the vault'
+    failed: 'The vault could not be opened.'
+    recovery_once: 'Copy this code now. It will not be shown again. It opens the vault if you forget the secret.'
+    recovery_copied: 'I copied it'
+    later: 'Later'
+  vault_locked: 'Lås opp filhvelvet før du laster opp.'
+  preview_failed: 'Forhåndsvisningen kunne ikke dekrypteres.'
+  too_large: 'Dette utvalget er større enn 512 MiB klartekst. Last ned filene enkeltvis.'

@@ -80,6 +80,37 @@ final class DownloadTransferLeaseServiceTest extends TestCase
     }
 
     /**
+     * @brief A copied grant without the holder cookie fails on the next request.
+     * @return void
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function testCopiedGrantWithoutHolderIsRejectedAfterTheGrace(): void
+    {
+        $store = [];
+        $saves = 0;
+        [$grants, $leases] = $this->services($store, $saves);
+        $grant = $grants->parse($grants->mint(DownloadGrantService::KIND_FILE, '42', DownloadGrantService::ACTOR_USER, '7', '"etag"'));
+        self::assertNotNull($grant);
+
+        $first = $leases->authorizeRequest($grant, '"etag"', static fn (): bool => true, self::ISSUED_AT, Response::HTTP_FORBIDDEN, '', true);
+        self::assertTrue($first->allowed);
+        self::assertIsString($first->holder);
+        self::assertNotSame('', $first->holder);
+
+        $copiedAtOnce = $leases->authorizeRequest($grant, '"etag"', static fn (): bool => true, self::ISSUED_AT, Response::HTTP_FORBIDDEN, '', true);
+        self::assertFalse($copiedAtOnce->allowed);
+        self::assertSame(DownloadTransferLeaseService::ERROR_REPLAY, $copiedAtOnce->errorCode);
+
+        $copied = $leases->authorizeRequest($grant, '"etag"', static fn (): bool => true, self::ISSUED_AT + 1, Response::HTTP_FORBIDDEN, '', true);
+        self::assertFalse($copied->allowed);
+        self::assertSame(DownloadTransferLeaseService::ERROR_REPLAY, $copied->errorCode);
+
+        $resumed = $leases->authorizeRequest($grant, '"etag"', static fn (): bool => true, self::ISSUED_AT + 61, Response::HTTP_FORBIDDEN, (string) $first->holder, true);
+        self::assertTrue($resumed->allowed);
+    }
+
+    /**
      * @brief Eight days without a request expires the idle lease.
      * @return void
      * @date 2026-11-27
@@ -274,5 +305,45 @@ final class DownloadTransferLeaseServiceTest extends TestCase
         $leases->authorizeRequest($grant, '"etag"', static fn (): bool => true, self::ISSUED_AT + 160);
 
         self::assertSame(self::ISSUED_AT + 250, $store[$grant['jti']]->getSoftExpiresAt()->getTimestamp());
+    }
+
+    /**
+     * @brief The default 48-hour idle window allows two ranges, then rejects a later first use.
+     * @return void
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function testDefaultSlideAllowsTwoRangesThenExpires(): void
+    {
+        $store = [];
+        $saves = 0;
+        $repository = $this->createMock(DownloadTransferLeaseRepository::class);
+        $repository->method('findOneByJti')->willReturnCallback(
+            static function (string $jti) use (&$store): ?DownloadTransferLease {
+                return $store[$jti] ?? null;
+            },
+        );
+        $repository->method('save')->willReturnCallback(
+            static function (DownloadTransferLease $lease) use (&$store, &$saves): void {
+                $store[$lease->getJti()] = $lease;
+                ++$saves;
+            },
+        );
+        $grants = new DownloadGrantService('lease-secret');
+        $grants->pinClock(self::ISSUED_AT);
+        $leases = new DownloadTransferLeaseService($repository);
+        $grant = $grants->parse($grants->mint(DownloadGrantService::KIND_FILE, '42', DownloadGrantService::ACTOR_USER, '7', '"etag"'));
+        self::assertNotNull($grant);
+
+        $first = $leases->authorizeRequest($grant, '"etag"', static fn (): bool => true, self::ISSUED_AT);
+        $second = $leases->authorizeRequest($grant, '"etag"', static fn (): bool => true, self::ISSUED_AT + 3600);
+        self::assertTrue($first->allowed);
+        self::assertTrue($second->allowed);
+
+        $lateGrant = $grants->parse($grants->mint(DownloadGrantService::KIND_FILE, '43', DownloadGrantService::ACTOR_USER, '7', '"etag"'));
+        self::assertNotNull($lateGrant);
+        $late = $leases->authorizeRequest($lateGrant, '"etag"', static fn (): bool => true, self::ISSUED_AT + 172801);
+        self::assertFalse($late->allowed);
+        self::assertSame(DownloadTransferLeaseService::ERROR_IDLE_EXPIRED, $late->errorCode);
     }
 }

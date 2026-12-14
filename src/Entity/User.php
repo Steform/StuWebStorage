@@ -51,6 +51,27 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(type: 'integer', nullable: true)]
     private ?int $storageQuotaBytes = null;
 
+    #[ORM\Column(name: 'zk_vault_salt', length: 32, nullable: true)]
+    private ?string $zkVaultSalt = null;
+
+    #[ORM\Column(name: 'zk_vault_memory_kib', type: 'integer', nullable: true)]
+    private ?int $zkVaultMemoryKib = null;
+
+    #[ORM\Column(name: 'zk_vault_iterations', type: 'integer', nullable: true)]
+    private ?int $zkVaultIterations = null;
+
+    #[ORM\Column(name: 'zk_vault_parallelism', type: 'integer', nullable: true)]
+    private ?int $zkVaultParallelism = null;
+
+    #[ORM\Column(name: 'zk_vault_wrap', length: 128, nullable: true)]
+    private ?string $zkVaultWrap = null;
+
+    #[ORM\Column(name: 'zk_x25519_public', length: 64, nullable: true)]
+    private ?string $zkX25519Public = null;
+
+    #[ORM\Column(name: 'zk_x25519_private_wrap', length: 128, nullable: true)]
+    private ?string $zkX25519PrivateWrap = null;
+
     /**
      * @brief Get user identifier.
      * @param void No input parameter.
@@ -125,6 +146,19 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         $this->password = $password;
 
         return $this;
+    }
+
+    /**
+     * @brief Replace the password hash and revoke authentications issued before this write.
+     * @param string $hash New password hash.
+     * @return void
+     * @date 2026-12-07
+     * @author Stephane H.
+     */
+    public function replacePasswordHash(string $hash): void
+    {
+        $this->setPassword($hash);
+        $this->bumpSessionVersion();
     }
 
     /**
@@ -334,6 +368,125 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         $this->storageQuotaBytes = $storageQuotaBytes;
 
         return $this;
+    }
+
+    /**
+     * @brief Whether a vault envelope is stored. The secret itself is never stored.
+     * @return bool
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function hasZkVault(): bool
+    {
+        return $this->zkVaultWrap !== null && $this->zkVaultWrap !== '';
+    }
+
+    /**
+     * @brief Argon2id salt, base64url without padding.
+     * @return string|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getZkVaultSalt(): ?string
+    {
+        return $this->zkVaultSalt;
+    }
+
+    /**
+     * @brief Argon2id memory cost in kibibytes.
+     * @return int|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getZkVaultMemoryKib(): ?int
+    {
+        return $this->zkVaultMemoryKib;
+    }
+
+    /**
+     * @brief Argon2id iteration count.
+     * @return int|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getZkVaultIterations(): ?int
+    {
+        return $this->zkVaultIterations;
+    }
+
+    /**
+     * @brief Argon2id parallelism.
+     * @return int|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getZkVaultParallelism(): ?int
+    {
+        return $this->zkVaultParallelism;
+    }
+
+    /**
+     * @brief Vault-key envelope, base64url without padding.
+     * @return string|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getZkVaultWrap(): ?string
+    {
+        return $this->zkVaultWrap;
+    }
+
+    /**
+     * @brief X25519 public key, base64url without padding.
+     * @return string|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getZkX25519Public(): ?string
+    {
+        return $this->zkX25519Public;
+    }
+
+    /**
+     * @brief Vault wrap of the X25519 private key.
+     * @return string|null
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function getZkX25519PrivateWrap(): ?string
+    {
+        return $this->zkX25519PrivateWrap;
+    }
+
+    /**
+     * @brief Replace the stored vault envelope and the optional identity wraps.
+     * @param string $salt Base64url salt.
+     * @param int $memoryKib Argon2id memory cost.
+     * @param int $iterations Argon2id iterations.
+     * @param int $parallelism Argon2id parallelism.
+     * @param string $wrap Base64url vault-key envelope.
+     * @param string|null $publicKey Base64url X25519 public key.
+     * @param string|null $privateWrap Base64url private-key envelope.
+     * @return void
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function setZkVault(
+        string $salt,
+        int $memoryKib,
+        int $iterations,
+        int $parallelism,
+        string $wrap,
+        ?string $publicKey,
+        ?string $privateWrap,
+    ): void {
+        $this->zkVaultSalt = $salt;
+        $this->zkVaultMemoryKib = $memoryKib;
+        $this->zkVaultIterations = $iterations;
+        $this->zkVaultParallelism = $parallelism;
+        $this->zkVaultWrap = $wrap;
+        $this->zkX25519Public = $publicKey;
+        $this->zkX25519PrivateWrap = $privateWrap;
     }
 
     /**

@@ -23,7 +23,7 @@ class PublicDownloadChallenge
     #[ORM\Column(length: 255)]
     private string $email;
 
-    #[ORM\Column(length: 16)]
+    #[ORM\Column(length: 255)]
     private string $totpCode;
 
     #[ORM\Column(type: 'datetime_immutable')]
@@ -59,7 +59,7 @@ class PublicDownloadChallenge
         $now = new DateTimeImmutable();
         $this->publicToken = $publicToken;
         $this->email = $email;
-        $this->totpCode = $totpCode;
+        $this->totpCode = self::sealCode($totpCode);
         $this->expiresAt = $expiresAt;
         $this->createdAt = $now;
         $this->lastSentAt = $now;
@@ -79,7 +79,11 @@ class PublicDownloadChallenge
             return false;
         }
 
-        if (!hash_equals($this->totpCode, $code)) {
+        if ($this->attemptCount >= 5) {
+            return false;
+        }
+
+        if (!$this->storedCodeMatches($code)) {
             $this->attemptCount++;
             return false;
         }
@@ -104,7 +108,11 @@ class PublicDownloadChallenge
             return false;
         }
 
-        if (!hash_equals($this->totpCode, $code)) {
+        if ($this->attemptCount >= 5) {
+            return false;
+        }
+
+        if (!$this->storedCodeMatches($code)) {
             $this->attemptCount++;
 
             return false;
@@ -268,10 +276,44 @@ class PublicDownloadChallenge
      */
     public function resend(string $totpCode, DateTimeImmutable $expiresAt, DateTimeImmutable $sentAt): void
     {
-        $this->totpCode = $totpCode;
+        $this->totpCode = self::sealCode($totpCode);
         $this->expiresAt = $expiresAt;
         $this->lastSentAt = $sentAt;
         $this->resendCount++;
         $this->attemptCount = 0;
+    }
+
+    /**
+     * @brief Store a public download code as a password hash.
+     * @param string $code Six-digit code about to be emailed.
+     * @return string Hash safe to persist.
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    private static function sealCode(string $code): string
+    {
+        $hash = password_hash($code, PASSWORD_DEFAULT);
+        if (!is_string($hash)) {
+            throw new \RuntimeException('download.challenge.storage_failed');
+        }
+
+        return $hash;
+    }
+
+    /**
+     * @brief Compare a submitted code with a hash, or with a legacy plaintext row.
+     * @param string $code Code submitted by the visitor.
+     * @return bool True when the code matches the stored value.
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    private function storedCodeMatches(string $code): bool
+    {
+        $algo = password_get_info($this->totpCode)['algo'] ?? null;
+        if (is_string($algo)) {
+            return password_verify($code, $this->totpCode);
+        }
+
+        return hash_equals($this->totpCode, $code);
     }
 }

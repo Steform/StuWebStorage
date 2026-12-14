@@ -76,17 +76,7 @@
                 </div>
                 <div class="card-body files-grid-card-compact__body d-flex flex-column" data-files-row-target="{{ file.id }}" tabindex="0" role="button" aria-label="{{ 'files.grid.open_actions_aria'|trans({'%name%': file.originalFileName}, 'messages', currentLocale) }}">
                     <div class="files-grid-card-compact__preview{% if isPreviewMedia %} files-grid-card-compact__preview--media-trigger{% endif %}">
-                        {% if isImage %}
-                            <img src="{{ path('files_download', { id: file.id }) }}" alt="{{ file.originalFileName }}" class="files-grid-card-compact__preview-image" loading="lazy" data-files-media-preview-trigger data-src="{{ path('files_download', { id: file.id }) }}" data-media-preview-type="image" data-title="{{ file.originalFileName }}" data-alt="{{ file.originalFileName }}" tabindex="0" role="button" aria-label="{{ 'files.action.preview'|trans({}, 'messages', currentLocale) }}: {{ file.originalFileName }}">
-                        {% else %}
-                            {% if isPreviewStream %}
-                                <div class="files-grid-card-compact__preview-stream-trigger d-inline-flex align-items-center justify-content-center{% if isPdf %} files-grid-card-compact__preview-pdf-trigger{% endif %}" data-files-media-preview-trigger data-src="{{ path('files_preview', { id: file.id }) }}" data-media-preview-type="{{ isPdf ? 'pdf' : (isVideo ? 'video' : (isAudio ? 'audio' : 'text')) }}" data-title="{{ file.originalFileName }}" tabindex="0" role="button" aria-label="{{ 'files.action.preview'|trans({}, 'messages', currentLocale) }}: {{ file.originalFileName }}">
-                                    {% include 'components/_file_type_icon.html.twig' with { extension: ext, filename: file.originalFileName, size: 'grid' } %}
-                                </div>
-                            {% else %}
-                                {% include 'components/_file_type_icon.html.twig' with { extension: ext, filename: file.originalFileName, size: 'grid' } %}
-                            {% endif %}
-                        {% endif %}
+                        {% include 'files/_grid_file_preview.html.twig' with { file: file, ext: ext, isImage: isImage, isPdf: isPdf, isVideo: isVideo, isAudio: isAudio, isText: isText, isPreviewStream: isPreviewStream, includeOwnedTextAttrs: false } %}
                     </div>
                     {% if publicActive or hasFriends %}
                         <span class="files-grid-card-compact__share-badges" aria-hidden="true">

@@ -31,7 +31,6 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
 use App\Service\Download\VirtualZipLayout;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use Symfony\Component\Dotenv\Dotenv;
 
 require dirname(__DIR__, 3).'/vendor/autoload.php';
@@ -124,7 +123,7 @@ function cleanupVolumeArtefacts(
     string $zipPath,
     string $extractDir,
 ): void {
-    foreach ([$plainPath, $cipherPath, $cipherPath.'.cvf2idx', $outPath, $zipPath] as $f) {
+    foreach ([$plainPath, $cipherPath, $cipherPath.'.cvf3idx', $outPath, $zipPath] as $f) {
         if (is_file($f)) {
             @unlink($f);
         }
@@ -293,13 +292,12 @@ try {
 }
 
 $enc = new FileEncryptionService($key);
-$index = new V2SegmentIndexService($enc);
-$reader = new EncryptedRangeReader($enc, $index);
+$reader = new EncryptedRangeReader($enc);
 
 // 2) Encrypt (hashes while streaming) then drop plaintext.
-logStep($workDir, 'Encrypting to v2 storage (this writes ~'.fmtBytes($plainBytes).' cipher)...');
+logStep($workDir, 'Encrypting to CVF3 storage (this writes ~'.fmtBytes($plainBytes).' cipher)...');
 $tEnc = microtime(true);
-$fingerprints = $enc->encryptPlainFileToV2Storage($plainPath, $cipherPath);
+$fingerprints = $enc->encryptPlainFileToV3Storage($plainPath, $cipherPath);
 @unlink($plainPath);
 $expectedSha = (string) $fingerprints['content_sha256'];
 $expectedCrc = ((int) $fingerprints['content_crc32']) & 0xFFFFFFFF;

@@ -28,6 +28,7 @@
     var passwordBtn = document.getElementById('public-landing-submit-share-password');
 
     var challengeId = 0;
+    var pendingZk = null;
     var preAuthToken = '';
 
     function msg(key, fallback) {
@@ -64,6 +65,41 @@
     function revealDownload(data) {
         if (!downloadLink) {
             showAlert(msg('download.authorized', ''), false);
+            return;
+        }
+
+        if (data.storageFormat === 'zk01') {
+            var zkGrant = data.download_grant || '';
+            var zkUrl = data.downloadUrl || '';
+            if (zkGrant && zkUrl.indexOf('g=') < 0) {
+                zkUrl += (zkUrl.indexOf('?') >= 0 ? '&' : '?') + 'g=' + encodeURIComponent(zkGrant);
+            }
+            pendingZk = {
+                url: zkUrl,
+                fileName: data.fileName || 'download.bin',
+                bytes: Number(data.bytes) || 0,
+                share: data.zkShare || null
+            };
+            var fragment = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
+            if (fragment !== '' && window.Zk01) {
+                window.Zk01.saveDecryptedDownload(
+                    zkUrl,
+                    pendingZk.fileName,
+                    window.Zk01.base64UrlToBytes(fragment),
+                    pendingZk.bytes
+                ).then(function () {
+                    showAlert(msg('download.authorized', ''), false);
+                }).catch(function () {
+                    showAlert(root.getAttribute('data-msg-api-fallback') || '', true);
+                });
+                return;
+            }
+            if (pendingZk.share && passwordSection) {
+                passwordSection.classList.remove('d-none');
+                showAlert(msg('download.totp_ok_password_required', ''), false);
+                return;
+            }
+            showAlert(root.getAttribute('data-msg-api-fallback') || '', true);
             return;
         }
 
@@ -160,6 +196,19 @@
     if (passwordBtn) {
         passwordBtn.addEventListener('click', function () {
             var password = passwordInput ? passwordInput.value : '';
+            if (pendingZk && pendingZk.share && window.ZkSharePassword && password !== '') {
+                window.ZkSharePassword.open(password, pendingZk.share).then(function (key) {
+                    if (passwordInput) {
+                        passwordInput.value = '';
+                    }
+                    return window.Zk01.saveDecryptedDownload(pendingZk.url, pendingZk.fileName, key, pendingZk.bytes);
+                }).then(function () {
+                    showAlert(msg('download.authorized', ''), false);
+                }).catch(function () {
+                    showAlert(msg('download.share_password.invalid', ''), true);
+                });
+                return;
+            }
             if (preAuthToken === '' || password === '') {
                 return;
             }

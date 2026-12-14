@@ -16,3 +16,19 @@ framework:
       policy: fixed_window
       limit: 15
       interval: '1 hour'
+    login_password_email:
+      policy: fixed_window
+      limit: 5
+      interval: '15 minutes'
+    login_password_ip:
+      policy: fixed_window
+      limit: 30
+      interval: '15 minutes'
+    login_totp_email:
+      policy: fixed_window
+      limit: 5
+      interval: '15 minutes'
+    login_totp_ip:
+      policy: fixed_window
+      limit: 30
+      interval: '15 minutes'

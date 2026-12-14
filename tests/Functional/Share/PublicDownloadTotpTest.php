@@ -12,7 +12,6 @@ use App\Service\Download\DownloadArchiveService;
 use App\Service\Download\DownloadGrantService;
 use App\Service\Download\EncryptedRangeReader;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use App\Service\Infrastructure\DatabaseConnectionGuardian;
 use App\Service\Share\FolderTreeService;
 use App\Service\Share\FolderZipService;
@@ -84,7 +83,7 @@ class PublicDownloadTotpTest extends TestCase
             new ArrayAdapter(),
             $this->createMock(TranslatorInterface::class),
             new DownloadGrantService('phpunit-grant-secret', 3600),
-            new EncryptedRangeReader($files, new V2SegmentIndexService($files)),
+            new EncryptedRangeReader($files),
             3145728,
             7200,
         );
@@ -278,5 +277,42 @@ class PublicDownloadTotpTest extends TestCase
         self::assertTrue($data['inlinePayloadOmitted'] ?? false);
         self::assertSame(3145729, $data['bytes'] ?? null);
         self::assertStringContainsString('/dl/file/', (string) ($data['downloadUrl'] ?? ''));
+    }
+
+    /**
+     * @brief A pre-auth token cannot open the password step once the challenge is verified.
+     * @return void
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function testVerifiedChallengeRejectsReplayOfPreAuthToken(): void
+    {
+        $challenge = new PublicDownloadChallenge(
+            'token-1',
+            'friend@example.com',
+            '123456',
+            (new DateTimeImmutable())->add(new DateInterval('PT10M')),
+        );
+        $idProp = new ReflectionProperty($challenge, 'id');
+        $idProp->setValue($challenge, 7);
+        $challenge->markEmailChallengeVerified();
+        $totpService = $this->createMock(PublicDownloadTotpService::class);
+        $totpService->method('findChallengeById')->willReturn($challenge);
+        $token = (new PublicSharePreAuthTokenService('phpunit-preauth-secret', 900))->mint(7, 'token-1');
+        $controller = $this->makeController(
+            $totpService,
+            $this->createMock(SharedFileRepository::class),
+            $this->createMock(FileEncryptionService::class),
+        );
+
+        $response = $controller->verifySharePassword(new Request(content: json_encode([
+            'preAuthToken' => $token,
+            'sharePassword' => 'secret',
+        ], JSON_THROW_ON_ERROR)));
+
+        self::assertSame(400, $response->getStatusCode());
+        $payload = json_decode((string) $response->getContent(), true);
+        self::assertIsArray($payload);
+        self::assertSame('download.share_password.preauth_invalid', $payload['message'] ?? null);
     }
 }

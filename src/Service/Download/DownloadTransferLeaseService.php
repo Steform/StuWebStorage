@@ -24,6 +24,8 @@ final class DownloadTransferLeaseService
 
     public const ERROR_LEASE_MISMATCH = 'grant_lease_mismatch';
 
+    public const ERROR_REPLAY = 'grant_replay_rejected';
+
     /**
      * @brief Wire persistence and the sliding window.
      * @param DownloadTransferLeaseRepository $leaseRepository Lease repository.
@@ -33,7 +35,7 @@ final class DownloadTransferLeaseService
      */
     public function __construct(
         private readonly DownloadTransferLeaseRepository $leaseRepository,
-        private readonly int $slideSeconds = 604800,
+        private readonly int $slideSeconds = 172800,
     ) {
     }
 
@@ -44,6 +46,8 @@ final class DownloadTransferLeaseService
      * @param callable(): bool $isAllowed ACL check. Called only when the lease and fingerprint are valid.
      * @param int $now Unix timestamp in UTC.
      * @param int $deniedStatus HTTP status when the ACL callback returns false.
+     * @param string $presentedHolder Holder cookie for this jti. Empty when the browser has none.
+     * @param bool $bindHolder When true, a copied URL is refused as soon as another request already holds the lease.
      * @return DownloadLeaseDecision
      * @date 2026-11-27
      * @author Stephane H.
@@ -54,6 +58,8 @@ final class DownloadTransferLeaseService
         callable $isAllowed,
         int $now,
         int $deniedStatus = Response::HTTP_FORBIDDEN,
+        string $presentedHolder = '',
+        bool $bindHolder = false,
     ): DownloadLeaseDecision {
         $lease = $this->leaseRepository->findOneByJti($grant['jti']);
         if ($lease instanceof DownloadTransferLease && !$this->matchesGrant($lease, $grant)) {
@@ -77,8 +83,45 @@ final class DownloadTransferLeaseService
         }
 
         $persisted = $this->slideIfDue($lease, $grant, $now);
+        if (!$bindHolder) {
+            return new DownloadLeaseDecision(true, Response::HTTP_OK, null, $persisted);
+        }
 
-        return new DownloadLeaseDecision(true, Response::HTTP_OK, null, $persisted);
+        $bound = $lease ?? $this->leaseRepository->findOneByJti($grant['jti']);
+        $holder = $bound instanceof DownloadTransferLease
+            ? $this->acceptHolder($bound, $presentedHolder, $now)
+            : '';
+        if ($holder === null) {
+            return new DownloadLeaseDecision(false, Response::HTTP_FORBIDDEN, self::ERROR_REPLAY, $persisted);
+        }
+
+        return new DownloadLeaseDecision(true, Response::HTTP_OK, null, $persisted, $holder !== '' ? $holder : null);
+    }
+
+    /**
+     * @brief Issue or check the browser secret for one lease.
+     * @param DownloadTransferLease $lease Lease row for this grant.
+     * @param string $presentedHolder Secret from the DLHOLD cookie, or empty.
+     * @param int $now Unix timestamp in UTC.
+     * @return string|null The secret to send back, or null when the copy is rejected.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    private function acceptHolder(DownloadTransferLease $lease, string $presentedHolder, int $now): ?string
+    {
+        if ($lease->getHolder() === '' || !$lease->getHolderSince() instanceof DateTimeImmutable) {
+            $secret = bin2hex(random_bytes(32));
+            $lease->hold($secret, $this->at($now));
+            $this->leaseRepository->save($lease);
+
+            return $secret;
+        }
+
+        if ($presentedHolder !== '' && hash_equals($lease->getHolder(), $presentedHolder)) {
+            return $lease->getHolder();
+        }
+
+        return null;
     }
 
     /**

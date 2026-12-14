@@ -9,6 +9,7 @@ use App\Entity\User;
 use App\Repository\SharedFileRepository;
 use App\Repository\UserRepository;
 use App\Service\File\FileEncryptionService;
+use App\Service\File\PlaintextScratchDirectory;
 use App\Service\File\SharedFileContentUpdateService;
 use App\Service\File\UserStorageQuotaService;
 use Doctrine\ORM\Query;
@@ -33,7 +34,7 @@ final class SharedFileContentUpdateServiceTest extends TestCase
         $encryption = new FileEncryptionService(str_repeat('k', 32));
         $quota = $this->buildQuotaService(ownerUserId: 7, usedBytes: 100, userQuotaBytes: 10000);
 
-        $service = new SharedFileContentUpdateService($encryption, $quota, 1024 * 1024);
+        $service = new SharedFileContentUpdateService($encryption, $quota, new PlaintextScratchDirectory(sys_get_temp_dir()), 1024 * 1024);
 
         $plainSeed = tempnam(sys_get_temp_dir(), 'sws_seed_');
         $storagePath = tempnam(sys_get_temp_dir(), 'sws_store_');
@@ -42,7 +43,7 @@ final class SharedFileContentUpdateServiceTest extends TestCase
 
         try {
             file_put_contents($plainSeed, 'old');
-            $encryption->encryptPlainFileToV2Storage($plainSeed, $storagePath);
+            $encryption->encryptPlainFileToV3Storage($plainSeed, $storagePath);
 
             $sharedFile = new SharedFile(7, $storagePath, 'private', 'token-notes-txt', 'notes.txt', 3);
             $newSize = $service->saveContent($sharedFile, "new\n", 7);
@@ -67,6 +68,7 @@ final class SharedFileContentUpdateServiceTest extends TestCase
         $service = new SharedFileContentUpdateService(
             new FileEncryptionService(str_repeat('k', 32)),
             $this->buildQuotaService(),
+            new PlaintextScratchDirectory(sys_get_temp_dir()),
         );
 
         $sharedFile = new SharedFile(1, '/tmp/x', 'private', 'token-pdf', 'doc.pdf', 10);
@@ -88,6 +90,7 @@ final class SharedFileContentUpdateServiceTest extends TestCase
         $service = new SharedFileContentUpdateService(
             new FileEncryptionService(str_repeat('k', 32)),
             $this->buildQuotaService(),
+            new PlaintextScratchDirectory(sys_get_temp_dir()),
             4,
         );
 
@@ -110,6 +113,7 @@ final class SharedFileContentUpdateServiceTest extends TestCase
         $service = new SharedFileContentUpdateService(
             new FileEncryptionService(str_repeat('k', 32)),
             $this->buildQuotaService(usedBytes: 999, userQuotaBytes: 1000),
+            new PlaintextScratchDirectory(sys_get_temp_dir()),
             1024,
         );
 

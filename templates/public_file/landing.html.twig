@@ -10,6 +10,7 @@
     id="public-landing-root"
     class="public-landing__root"
     data-public-token="{{ publicToken|e('html_attr') }}"
+    data-storage-format="{{ sharedFile.storageFormat|default('server') }}"
     data-file-bytes="{{ sharedFile.byteSize }}"
     data-endpoint-challenge="{{ path('download_public_challenge')|e('html_attr') }}"
     data-endpoint-verify="{{ path('download_public_verify')|e('html_attr') }}"
@@ -100,6 +101,9 @@
 </div>
 {% endblock %}
 {% block extra_scripts %}
+    <script src="{{ asset('js/vendor/hash-wasm-argon2-4.12.0.js') }}?v=4.12.0" defer></script>
+    <script src="{{ asset('js/zk01.js') }}?v={{ 'now'|date('U') }}" defer></script>
+    <script src="{{ asset('js/zk-vault.js') }}?v={{ 'now'|date('U') }}" defer></script>
     <script src="{{ asset('js/files-download-launcher.js') }}?v=20261102" defer></script>
-    <script src="{{ asset('js/public-file-landing.js') }}?v=20261102" defer></script>
+    <script src="{{ asset('js/public-file-landing.js') }}?v={{ 'now'|date('U') }}" defer></script>
 {% endblock %}

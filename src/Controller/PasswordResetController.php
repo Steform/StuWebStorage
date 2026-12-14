@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\Auth\PasswordChangeReauthenticationService;
 use App\Service\Auth\UserPasswordResetService;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -29,6 +30,7 @@ class PasswordResetController
      * @param RateLimiterFactory $passwordResetRequestLimiter Password reset request limiter factory.
      * @param RateLimiterFactory $passwordResetCompleteLimiter Password reset completion limiter factory.
      * @param UrlGeneratorInterface $urlGenerator Router URL generator.
+     * @param PasswordChangeReauthenticationService $passwordChangeReauthenticationService Login redirect after a password change.
      * @return void
      * @date 2026-06-24
      * @author Stephane H.
@@ -38,6 +40,7 @@ class PasswordResetController
         private readonly CsrfTokenManagerInterface $csrfTokenManager,
         private readonly RateLimiterFactory $passwordResetRequestLimiter,
         private readonly RateLimiterFactory $passwordResetCompleteLimiter,
+        private readonly PasswordChangeReauthenticationService $passwordChangeReauthenticationService,
         private readonly UrlGeneratorInterface $urlGenerator,
     ) {
     }
@@ -176,9 +179,7 @@ class PasswordResetController
             return new RedirectResponse($this->buildResetUrl($token, $resetLocale));
         }
 
-        $this->addRequestFlash($request, 'success', 'password_reset.completed');
-
-        return new RedirectResponse($this->urlGenerator->generate('app_login', ['lang' => $completedLocale]));
+        return $this->passwordChangeReauthenticationService->redirectAfterResetToken($request, $token, $completedLocale);
     }
 
     /**

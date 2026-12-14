@@ -36,7 +36,8 @@ final class DownloadGrantServiceTest extends TestCase
         self::assertSame('7', $parsed['actorId']);
         self::assertSame('"f-42-abc"', $parsed['fingerprint']);
         self::assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $parsed['jti']);
-        self::assertSame($parsed['issuedAt'] + 7776000, $parsed['hardExpiresAt']);
+        self::assertSame($parsed['issuedAt'] + 1468800, $parsed['hardExpiresAt']);
+        self::assertNotNull($svc->parse($token, DownloadGrantService::KIND_FILE, '42'));
     }
 
     /**
@@ -85,6 +86,29 @@ final class DownloadGrantServiceTest extends TestCase
         $svc->pinClock($issuedAt + 7776000 - 1);
         self::assertNotNull($svc->parse($token));
         $svc->pinClock($issuedAt + 7776000);
+        $expired = $svc->inspect($token);
+        self::assertFalse($expired['ok']);
+        self::assertSame(DownloadGrantService::ERROR_HARD_EXPIRED, $expired['errorCode']);
+        self::assertSame(403, $expired['httpStatus']);
+    }
+
+    /**
+     * @brief A grant built with the constructor defaults lasts 48 hours of idle and 17 days absolute.
+     * @return void
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function testDefaultWindowsAreFortyEightHoursAndSeventeenDays(): void
+    {
+        $issuedAt = 1_700_000_000;
+        $svc = new DownloadGrantService('test-secret');
+        self::assertSame(172800, $svc->getSlideSeconds());
+        self::assertSame(1468800, $svc->getHardCapSeconds());
+        $svc->pinClock($issuedAt);
+        $token = $svc->mint(DownloadGrantService::KIND_FILE, '1', DownloadGrantService::ACTOR_USER, '1', '"etag"');
+        $svc->pinClock($issuedAt + 1468800 - 1);
+        self::assertNotNull($svc->parse($token));
+        $svc->pinClock($issuedAt + 1468800);
         $expired = $svc->inspect($token);
         self::assertFalse($expired['ok']);
         self::assertSame(DownloadGrantService::ERROR_HARD_EXPIRED, $expired['errorCode']);

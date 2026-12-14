@@ -21,7 +21,6 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\FileDownloadResource;
 use App\Service\Download\RangeStreamResponder;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use App\Service\Share\FolderShareAuthorizationService;
 use App\Service\Share\PublicDownloadTotpService;
 use App\Service\Share\PublicLandingAccessService;
@@ -56,7 +55,7 @@ final class DownloadEngineRangeMatrixTest extends TestCase
     public function testTwelveMegabyteFileCoversRangeMatrixAndResume(): void
     {
         if (PHP_INT_SIZE !== 8) {
-            self::markTestSkipped('CVF2 ranges require 64-bit PHP.');
+            self::markTestSkipped('CVF3 ranges require 64-bit PHP.');
         }
 
         $dir = $this->makeDir('matrix');
@@ -65,8 +64,8 @@ final class DownloadEngineRangeMatrixTest extends TestCase
             $cipherPath = $dir.'/cipher.dat';
             $sha = $this->writeCyclicPlain($plainPath, self::TWELVE_MIB);
             $encryption = new FileEncryptionService(self::KEY);
-            $encryption->encryptPlainFileToV2Storage($plainPath, $cipherPath);
-            $reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+            $encryption->encryptPlainFileToV3Storage($plainPath, $cipherPath);
+            $reader = new EncryptedRangeReader($encryption);
             $shared = new SharedFile(1, $cipherPath, 'private', str_repeat('a', 16), 'sample.bin', self::TWELVE_MIB);
             $this->setId($shared, 77);
             $resource = new FileDownloadResource($shared, $reader);
@@ -122,10 +121,12 @@ final class DownloadEngineRangeMatrixTest extends TestCase
 
             $copy = $dir.'/copy.dat';
             copy($cipherPath, $copy);
+            self::assertFileDoesNotExist($copy.'.cvf3idx');
             $copyFile = new SharedFile(1, $copy, 'private', str_repeat('b', 16), 'copy.bin', $size);
-            $missing = $responder->respond(Request::create('/dl/file/78', 'GET'), new FileDownloadResource($copyFile, $reader));
-            self::assertSame(Response::HTTP_SERVICE_UNAVAILABLE, $missing->getStatusCode());
-            self::assertSame('', $missing->getContent());
+            $rebuilt = $responder->respond(Request::create('/dl/file/78', 'GET'), new FileDownloadResource($copyFile, $reader));
+            self::assertSame(Response::HTTP_OK, $rebuilt->getStatusCode());
+            self::assertSame((string) $size, $rebuilt->headers->get('Content-Length'));
+            self::assertFileExists($copy.'.cvf3idx');
 
             $stopAfter = 100000;
             $probe = $this->runAbortProbe($cipherPath, $stopAfter, $size, 'jti-resume-12m');
@@ -174,7 +175,7 @@ final class DownloadEngineRangeMatrixTest extends TestCase
     public function testSixtyFourMegabyteReadRangeStaysUnder32MiB(): void
     {
         if (PHP_INT_SIZE !== 8) {
-            self::markTestSkipped('CVF2 ranges require 64-bit PHP.');
+            self::markTestSkipped('CVF3 ranges require 64-bit PHP.');
         }
 
         $dir = $this->makeDir('peak');
@@ -183,8 +184,8 @@ final class DownloadEngineRangeMatrixTest extends TestCase
             $cipherPath = $dir.'/cipher.dat';
             $this->writeCyclicPlain($plainPath, self::SIXTY_FOUR_MIB);
             $encryption = new FileEncryptionService(self::KEY);
-            $encryption->encryptPlainFileToV2Storage($plainPath, $cipherPath);
-            $reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+            $encryption->encryptPlainFileToV3Storage($plainPath, $cipherPath);
+            $reader = new EncryptedRangeReader($encryption);
 
             memory_reset_peak_usage();
             $before = memory_get_usage(true);
@@ -207,7 +208,7 @@ final class DownloadEngineRangeMatrixTest extends TestCase
     public function testIdleLeaseThenFreshGrantServesTheSameRange(): void
     {
         if (PHP_INT_SIZE !== 8) {
-            self::markTestSkipped('CVF2 ranges require 64-bit PHP.');
+            self::markTestSkipped('CVF3 ranges require 64-bit PHP.');
         }
 
         $dir = $this->makeDir('lease');
@@ -216,10 +217,10 @@ final class DownloadEngineRangeMatrixTest extends TestCase
             $cipherPath = $dir.'/cipher.dat';
             $this->writeCyclicPlain($plainPath, 4096);
             $encryption = new FileEncryptionService(self::KEY);
-            $encryption->encryptPlainFileToV2Storage($plainPath, $cipherPath);
+            $encryption->encryptPlainFileToV3Storage($plainPath, $cipherPath);
             $shared = new SharedFile(1, $cipherPath, 'public', 'pub-token', 'note.txt', 4096);
             $this->setId($shared, 15);
-            $reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+            $reader = new EncryptedRangeReader($encryption);
             $etag = (new FileDownloadResource($shared, $reader))->getStrongEtag();
 
             $issuedAt = 1_700_000_000;
@@ -243,6 +244,20 @@ final class DownloadEngineRangeMatrixTest extends TestCase
             $ok = $controller->deliverFile($first, 15);
             self::assertSame(Response::HTTP_PARTIAL_CONTENT, $ok->getStatusCode());
             self::assertSame('bytes 10-19/4096', $ok->headers->get('Content-Range'));
+
+            $holder = null;
+            foreach ($ok->headers->getCookies() as $cookie) {
+                if ($cookie->getName() === 'DLHOLD') {
+                    $holder = $cookie->getValue();
+                }
+            }
+            self::assertIsString($holder);
+            $second = Request::create('/dl/file/15', 'GET', ['g' => $token]);
+            $second->cookies->set('DLHOLD', $holder);
+            $second->headers->set('Range', 'bytes=20-29');
+            $secondOk = $controller->deliverFile($second, 15);
+            self::assertSame(Response::HTTP_PARTIAL_CONTENT, $secondOk->getStatusCode());
+            self::assertSame('bytes 20-29/4096', $secondOk->headers->get('Content-Range'));
 
             $store[$parsed['jti']]->slide(
                 new DateTimeImmutable('@'.$issuedAt),
@@ -338,7 +353,7 @@ PHP);
         $jti = (string) getenv('DL110_JTI');
         $result = (string) getenv('DL110_RESULT');
         $encryption = new FileEncryptionService($key);
-        $reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+        $reader = new EncryptedRangeReader($encryption);
         $shared = new SharedFile(1, $cipher, 'private', str_repeat('c', 16), 'sample.bin', $size);
         $logger = new CapturingDiagnosticLogger(new DownloadDiagnosticEventRepository(new ProbeManagerRegistry()), 'probe');
         $responder = new RangeStreamResponder($logger);

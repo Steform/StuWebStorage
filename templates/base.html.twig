@@ -5,6 +5,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% if app.session.get('auth.remember_proof') %}
+        <meta name="rm-proof" content="{{ app.session.get('auth.remember_proof') }}">
+        {% do app.session.remove('auth.remember_proof') %}
+    {% endif %}
     <title>{{ storage_site_title() }} | {% block title %}{{ 'storage.home.meta_title'|trans({}, 'messages', currentLocale) }}{% endblock %}</title>
     {% block favicon %}
         <link rel="icon" type="{{ storage_favicon_type() }}" href="{{ asset(storage_favicon_href()) }}">
@@ -17,7 +21,7 @@
     <link href="{{ asset('css/operations-center.css') }}?v=20261130-desktop-inset" rel="stylesheet">
     {% block stylesheets %}{% endblock %}
 </head>
-<body class="{{ currentTheme == 'dark' ? 'bg-dark text-light theme-dark' : 'bg-light text-dark theme-light' }}">
+<body class="{{ currentTheme == 'dark' ? 'bg-dark text-light theme-dark' : 'bg-light text-dark theme-light' }}"{% if app.user %} data-authenticated="1"{% endif %}>
 {% block top_navigation %}
     {% include 'components/_storage_nav.html.twig' %}
 {% endblock %}
@@ -37,6 +41,7 @@
 {% if app.user and is_granted('ROLE_SHARE') %}
     {% include 'operations/_batch_inspect_modal.html.twig' %}
 {% endif %}
+<script src="{{ asset('js/remember-proof.js') }}?v=20261210"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="{{ asset('js/flash-toasts.js') }}" defer></script>
 <script src="{{ asset('js/media-preview.js') }}" defer></script>

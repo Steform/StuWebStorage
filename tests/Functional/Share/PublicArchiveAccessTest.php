@@ -20,7 +20,6 @@ use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\RangeStreamResponder;
 use App\Service\Download\VirtualZipLayout;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use App\Service\Share\FolderShareAuthorizationService;
 use App\Service\Share\PublicDownloadTotpService;
 use App\Service\Share\PublicLandingAccessService;
@@ -109,7 +108,7 @@ final class PublicArchiveAccessTest extends TestCase
             $grants,
             new DownloadTransferLeaseService($leases, 604800),
             new RangeStreamResponder($logger),
-            new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption)),
+            new EncryptedRangeReader($encryption),
             $files,
             $archives,
             new FolderShareAuthorizationService(

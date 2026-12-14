@@ -102,6 +102,7 @@ security:
     resend_wait: 'Siusti dar karta po %seconds% s'
     resend_error: 'Siuo metu nepavyko issiusti kodo dar karta.'
 auth:
+  password_changed_relogin: 'Jusu slaptazodis pakeistas. Prisijunkite is naujo.'
   totp:
     challenge:
       invalid_payload: 'Norint issiusti TOTP koda, butinas el. pastas.'
@@ -1185,7 +1186,7 @@ invite:
   email_send_failed: 'Nepavyko issiusti kvietimo el. laisko.'
   rate_limited: 'Per daug bandymu. Bandykite veliau.'
   activate:
-    success: 'Aktyvacija baigta. Dabar galite prisijungti.'
+    success: 'Aktyvacija baigta. Prisijunkite is naujo.'
     invalid_or_expired: 'Nuoroda negalioja, pasibaigusi, arba jau panaudota.'
     password_required: 'Slaptazodis yra privalomas.'
     meta:
@@ -1197,7 +1198,7 @@ invite:
 password_reset:
   invalid_payload: 'Neteisingi duomenys.'
   requested: 'Jei su siuo el. pastu yra aktyvi paskyra, atkurimo nuoroda issiusta.'
-  completed: 'Slaptazodis atnaujintas. Dabar galite prisijungti.'
+  completed: 'Slaptazodis atnaujintas. Prisijunkite is naujo.'
   invalid_or_expired: 'Nuoroda negalioja, pasibaigusi arba jau panaudota.'
   password_required: 'Slaptazodis privalomas.'
   email_send_failed: 'Nepavyko issiusti atkurimo el. laisko.'
@@ -1321,3 +1322,22 @@ storage:
       bypass_note_label: 'Apėjimo pastaba'
       bypass_note_help: 'Lankytojai turi įvesti tiksliai šią pastabą (24 val. sesijai).'
       save: 'Išsaugoti užraktą'
+
+zk:
+  vault:
+    title: 'File vault'
+    intro: 'This secret is separate from the account password. It never leaves this page. Without it, and without the recovery code, files encrypted here stay unreadable, including for an administrator.'
+    fingerprint: 'Šiame skirtuke gautų scenarijų antspaudas. Palyginkite jį su saugyklos leidimu, perskaitytu už šios svetainės ribų. Čia rodomas antspaudas neįrodo, kad serveris sąžiningas.'
+    fingerprint_missing: 'The script fingerprint is missing. The secret stays disabled.'
+    fingerprint_compared: 'Čia rodomas antspaudas sutampa su saugyklos leidimu, perskaitytu už šios svetainės ribų.'
+    secret_label: 'Vault secret'
+    recovery_input: 'Recovery code'
+    create: 'Create the vault'
+    unlock: 'Unlock the vault'
+    failed: 'The vault could not be opened.'
+    recovery_once: 'Copy this code now. It will not be shown again. It opens the vault if you forget the secret.'
+    recovery_copied: 'I copied it'
+    later: 'Later'
+  vault_locked: 'Prieš įkeldami atrakinkite failų saugyklą.'
+  preview_failed: 'Peržiūros iššifruoti nepavyko.'
+  too_large: 'Šis pasirinkimas viršija 512 MiB atviro teksto. Atsisiųskite failus po vieną.'

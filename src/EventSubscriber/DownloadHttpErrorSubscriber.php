@@ -85,25 +85,6 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
             $this->requestContext($request, null),
             $throwable,
         );
-        // #region agent log
-        @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', json_encode([
-            'sessionId' => '0d4a6f',
-            'runId' => 'pre-fix',
-            'hypothesisId' => 'B',
-            'location' => 'DownloadHttpErrorSubscriber.php:onKernelException',
-            'message' => 'download exception',
-            'data' => [
-                'route' => (string) $request->attributes->get('_route', ''),
-                'path' => $request->getPathInfo(),
-                'status' => $status,
-                'class' => $throwable::class,
-                'error' => substr($throwable->getMessage(), 0, 400),
-                'file' => basename($throwable->getFile()),
-                'line' => $throwable->getLine(),
-            ],
-            'timestamp' => (int) round(microtime(true) * 1000),
-        ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
-        // #endregion
         $request->attributes->set(self::LOGGED_ATTRIBUTE, true);
     }
 
@@ -138,33 +119,6 @@ final class DownloadHttpErrorSubscriber implements EventSubscriberInterface
             $status,
             $this->requestContext($request, $this->safeBodySnippet($response instanceof StreamedResponse ? null : $response->getContent())),
         );
-        // #region agent log
-        if ($status >= 500 || (string) $request->attributes->get('_download_error_code', '') === 'storage_unreadable') {
-            $line = json_encode([
-                'sessionId' => '0d4a6f',
-                'runId' => 'post-fix',
-                'hypothesisId' => 'A',
-                'location' => 'DownloadHttpErrorSubscriber.php:onKernelResponse',
-                'message' => 'download 5xx response',
-                'data' => [
-                    'route' => (string) $request->attributes->get('_route', ''),
-                    'method' => $request->getMethod(),
-                    'path' => $request->getPathInfo(),
-                    'status' => $status,
-                    'resourceId' => is_numeric($request->attributes->get('id')) ? (int) $request->attributes->get('id') : null,
-                    'errorCode' => (string) $request->attributes->get('_download_error_code', ''),
-                    'storageEmpty' => $request->attributes->get('_download_storage_empty'),
-                    'storageExists' => $request->attributes->get('_download_storage_exists'),
-                    'storageReadable' => $request->attributes->get('_download_storage_readable'),
-                    'body' => $response instanceof StreamedResponse ? '' : substr((string) $response->getContent(), 0, 80),
-                    'isStreamed' => $response instanceof StreamedResponse,
-                ],
-                'timestamp' => (int) round(microtime(true) * 1000),
-            ], JSON_UNESCAPED_SLASHES)."\n";
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-0d4a6f.log', $line, FILE_APPEND);
-            @file_put_contents(dirname(__DIR__, 2).'/var/log/debug-0d4a6f.log', $line, FILE_APPEND);
-        }
-        // #endregion
     }
 
     /**

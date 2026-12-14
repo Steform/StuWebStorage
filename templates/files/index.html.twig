@@ -376,6 +376,7 @@
         data-msg-chunk-retrying="{{ 'files.upload.chunk_retrying'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-chunk-fallback-restart="{{ 'files.upload.chunk_fallback_restart'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-xhr-permission-error="{{ 'files.flash.runtime_permission_denied'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+        data-msg-vault-locked="{{ 'zk.vault_locked'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-global-label="{{ 'files.upload.multi.global_label'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-global-bytes="{{ 'files.upload.multi.global_bytes'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
         data-msg-multi-phase-detail="{{ 'files.upload.multi.phase_detail'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
@@ -575,6 +576,10 @@
         <div
             id="files-live-region"
             class="files-live-region"
+            {% if not adminContext|default(false) %}data-zk-vault="1"{% endif %}
+            data-msg-vault-locked="{{ 'zk.vault_locked'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-msg-zk-preview-failed="{{ 'zk.preview_failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-msg-zk-too-large="{{ 'zk.too_large'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-files-msg-selection-multi-pane="{{ 'files.selection.multi_pane_error'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-files-list-endpoint="{{ path(filesIndexRoute|default('files_index')) }}"
             data-files-admin-session-user-id="{{ app.user ? app.user.id : '' }}"
@@ -642,6 +647,52 @@
         <script src="{{ asset('js/files-download-launcher.js') }}?v=20261109" defer></script>
         <script src="{{ asset('js/files-archive-flow.js') }}?v=20261109b" defer></script>
         <script src="{{ asset('js/upload-work.js') }}?v={{ 'now'|date('U') }}" defer></script>
+        {% if not adminContext|default(false) %}
+        <button type="button" class="btn btn-primary position-fixed bottom-0 end-0 m-3 d-none" id="zk-vault-reopen" style="z-index: 1080;">{{ 'zk.vault.title'|trans({}, 'messages', currentLocale) }}</button>
+        <div class="modal fade" id="zk-vault-modal" tabindex="-1" aria-labelledby="zk-vault-title" data-bs-backdrop="static" data-bs-keyboard="false"
+            data-label-create="{{ 'zk.vault.create'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-label-unlock="{{ 'zk.vault.unlock'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-msg-failed="{{ 'zk.vault.failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-msg-fingerprint="{{ 'zk.vault.fingerprint_missing'|trans({}, 'messages', currentLocale)|e('html_attr') }}">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5" id="zk-vault-title">{{ 'zk.vault.title'|trans({}, 'messages', currentLocale) }}</h2>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-body-secondary">{{ 'zk.vault.intro'|trans({}, 'messages', currentLocale) }}</p>
+                        <p class="small mb-1">{{ 'zk.vault.fingerprint'|trans({}, 'messages', currentLocale) }}</p>
+                        <code class="d-block small text-break mb-3" data-zk-fingerprint></code>
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="zk-vault-fingerprint-compared" data-zk-fingerprint-compared autocomplete="off">
+                            <label class="form-check-label" for="zk-vault-fingerprint-compared">{{ 'zk.vault.fingerprint_compared'|trans({}, 'messages', currentLocale) }}</label>
+                        </div>
+                        <label class="form-label" for="zk-vault-secret">{{ 'zk.vault.secret_label'|trans({}, 'messages', currentLocale) }}</label>
+                        <input class="form-control mb-3" type="password" id="zk-vault-secret" data-zk-secret autocomplete="off" disabled>
+                        <label class="form-label" for="zk-vault-recovery-input">{{ 'zk.vault.recovery_input'|trans({}, 'messages', currentLocale) }}</label>
+                        <input class="form-control" type="text" id="zk-vault-recovery-input" data-zk-recovery-input autocomplete="off" disabled>
+                        <div class="alert alert-warning d-none mt-3" data-zk-error></div>
+                        <div class="border rounded p-3 mt-3 d-none" data-zk-recovery-box>
+                            <p class="small mb-2">{{ 'zk.vault.recovery_once'|trans({}, 'messages', currentLocale) }}</p>
+                            <code class="d-block small text-break mb-2" data-zk-recovery-code></code>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="zk-vault-recovery-check" data-zk-recovery-check>
+                                <label class="form-check-label" for="zk-vault-recovery-check">{{ 'zk.vault.recovery_copied'|trans({}, 'messages', currentLocale) }}</label>
+                            </div>
+                        </div>
+                        <input type="hidden" data-zk-csrf value="{{ csrf_token('zk_vault') }}">
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-zk-later>{{ 'zk.vault.later'|trans({}, 'messages', currentLocale) }}</button>
+                        <button type="button" class="btn btn-primary" data-zk-submit disabled>{{ 'zk.vault.create'|trans({}, 'messages', currentLocale) }}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+        <script src="{{ asset('js/vendor/hash-wasm-argon2-4.12.0.js') }}?v=4.12.0" defer></script>
+        <script src="{{ asset('js/zk01.js') }}?v={{ 'now'|date('U') }}" defer></script>
+        <script src="{{ asset('js/zk-vault.js') }}?v={{ 'now'|date('U') }}" defer></script>
         <script src="{{ asset('js/files-space.js') }}?v={{ 'now'|date('U') }}" defer></script>
         <script src="{{ asset('js/files-ui-preferences.js') }}?v=20260630-mobile-prefs" defer></script>
 {% endblock %}

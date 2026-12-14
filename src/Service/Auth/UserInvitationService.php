@@ -5,6 +5,7 @@ namespace App\Service\Auth;
 use App\Entity\User;
 use App\Entity\UserInvitationToken;
 use App\Repository\UserInvitationTokenRepository;
+use App\Service\Admin\TrustedDeviceAdminService;
 use App\Service\Notification\InvitationEmailNotificationService;
 use DateInterval;
 use DateTimeImmutable;
@@ -24,6 +25,7 @@ class UserInvitationService
      * @param UserPasswordHasherInterface $passwordHasher User password hasher.
      * @param UrlGeneratorInterface $urlGenerator Router URL generator.
      * @param InvitationEmailNotificationService $invitationEmailNotificationService Invitation email sender.
+     * @param TrustedDeviceAdminService $trustedDeviceAdminService Trusted device admin service.
      * @param int $tokenTtlSeconds Invitation token lifetime.
      * @param array<int, string> $supportedLocales Supported locale list.
      * @return void
@@ -36,6 +38,7 @@ class UserInvitationService
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly InvitationEmailNotificationService $invitationEmailNotificationService,
+        private readonly TrustedDeviceAdminService $trustedDeviceAdminService,
         private readonly int $tokenTtlSeconds = 86400,
         private readonly array $supportedLocales = ['fr', 'en', 'de', 'lt', 'no'],
     ) {
@@ -253,8 +256,9 @@ class UserInvitationService
         }
 
         $resolvedLocale = $this->resolveInvitationLocale($invitation->getLocale());
-        $user->setPassword($this->passwordHasher->hashPassword($user, $password));
+        $user->replacePasswordHash($this->passwordHasher->hashPassword($user, $password));
         $invitation->consume(new DateTimeImmutable());
+        $this->trustedDeviceAdminService->revokeAll((int) $user->getId());
         $this->entityManager->flush();
 
         return $resolvedLocale;

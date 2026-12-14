@@ -44,7 +44,7 @@ final class UploadEncryptProgressContractTest extends TestCase
         self::assertFileExists($root.'/.cursor/rules/crypto-progress-eta.mdc');
 
         $enc = $this->readSource('src/Service/File/FileEncryptionService.php');
-        self::assertStringContainsString('encryptPlainFileToV2StorageTick', $enc);
+        self::assertStringContainsString('encryptPlainFileToV3StorageTick', $enc);
         self::assertStringContainsString('file.encryption.cancelled', $enc);
 
         $uploadEncryptJs = $this->readSource('public/js/files-upload-encrypt.js');

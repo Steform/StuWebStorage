@@ -1,5 +1,12 @@
-{# Inline preview data attributes for list/mobile rows (owned files with optional text attrs). #}
+{# Inline preview data attributes for list/mobile rows. ZK01 decrypts in the browser. #}
+{% set fileIsZk = file.storageFormat|default('server') == 'zk01' %}
+{% set zkKind = isListText|default(false) ? 'text' : (isListImage|default(false) ? 'image' : (isListPdf|default(false) ? 'pdf' : (isListVideo|default(false) ? 'video' : 'audio'))) %}
 {% if isListPreviewable|default(false) %}
+{% if fileIsZk %}
+{% if not adminContext|default(false) %}
+{% include 'files/_zk_preview_trigger_attrs.html.twig' with { file: file, zkKind: zkKind } %}
+{% endif %}
+{% else %}
 data-files-media-preview-trigger
 {% if isListImage|default(false) %}
 data-src="{{ path('files_download', { id: file.id }) }}"
@@ -24,6 +31,7 @@ data-media-preview-type="text"
 data-title="{{ file.originalFileName }}"
 {% if includeOwnedTextAttrs|default(true) %}
 {% include 'files/_media_preview_owned_text_attrs.html.twig' with { file: file, fileExt: ext } %}
+{% endif %}
 {% endif %}
 {% endif %}
 {% endif %}

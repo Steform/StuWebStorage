@@ -5,6 +5,7 @@
 {% set fileIsPreviewAudio = fileExtPreview in ['mp3', 'mpeg', 'wav', 'ogg', 'm4a', 'aac'] %}
 {% set fileIsPreviewText = fileExtPreview in ['txt', 'log', 'md', 'markdown', 'json', 'csv', 'tsv', 'xml', 'yml', 'yaml', 'ini', 'conf'] %}
 {% set fileCanMediaPreview = fileIsPreviewImage or fileIsPreviewPdf or fileIsPreviewVideo or fileIsPreviewAudio or fileIsPreviewText %}
+{% set fileIsZk = file.storageFormat|default('server') == 'zk01' %}
 <div class="dropdown files-actions-dropdown">
     <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" id="files-actions-{{ file.id }}" data-bs-toggle="dropdown" aria-expanded="false">{{ 'files.action.label'|trans({}, 'messages', currentLocale) }}</button>
     <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="files-actions-{{ file.id }}">
@@ -12,7 +13,19 @@
         <li>
             <button type="button" class="dropdown-item" data-files-row-action="properties" data-files-row-id="{{ file.id }}">{{ 'files.action.properties'|trans({}, 'messages', currentLocale) }}</button>
         </li>
-        {% if fileCanMediaPreview %}
+        {% if fileCanMediaPreview and fileIsZk and not adminContext|default(false) %}
+        <li>
+            <button
+                type="button"
+                class="dropdown-item"
+                data-zk-preview
+                data-zk-kind="{% if fileIsPreviewText %}text{% elseif fileIsPreviewImage %}image{% elseif fileIsPreviewPdf %}pdf{% elseif fileIsPreviewVideo %}video{% else %}audio{% endif %}"
+                data-files-download-id="{{ file.id }}"
+                data-files-byte-size="{{ file.byteSize }}"
+                data-files-download-name="{{ file.originalFileName|e('html_attr') }}"
+            >{{ 'files.action.preview'|trans({}, 'messages', currentLocale) }}</button>
+        </li>
+        {% elseif fileCanMediaPreview %}
         <li>
             <button
                 type="button"
@@ -33,7 +46,7 @@
             >{{ 'files.action.preview'|trans({}, 'messages', currentLocale) }}</button>
         </li>
         {% endif %}
-        {% if fileIsPreviewText %}
+        {% if fileIsPreviewText and not (fileIsZk and adminContext|default(false)) %}
         <li>
             <button
                 type="button"
@@ -42,13 +55,16 @@
                 data-files-row-id="{{ file.id }}"
                 data-files-row-name="{{ file.originalFileName }}"
                 data-files-row-ext="{{ fileExtPreview }}"
+                data-storage-format="{{ file.storageFormat|default('server') }}"
             >{{ 'files.action.edit_text'|trans({}, 'messages', currentLocale) }}</button>
         </li>
         {% endif %}
         <li>
-            <a class="dropdown-item" href="{{ path('files_download', { id: file.id }) }}" data-files-download-link data-files-byte-size="{{ file.byteSize }}" data-files-download-id="{{ file.id }}" data-files-download-name="{{ file.originalFileName|e('html_attr') }}">{{ 'files.action.download'|trans({}, 'messages', currentLocale) }}</a>
+            {% if not (fileIsZk and adminContext|default(false)) %}
+            <a class="dropdown-item" href="{{ path('files_download', { id: file.id }) }}" data-files-download-link data-storage-format="{{ file.storageFormat|default('server') }}" data-files-byte-size="{{ file.byteSize }}" data-files-download-id="{{ file.id }}" data-files-download-name="{{ file.originalFileName|e('html_attr') }}">{{ 'files.action.download'|trans({}, 'messages', currentLocale) }}</a>
+            {% endif %}
         </li>
-        {% if fileExtPreview == 'zip' %}
+        {% if fileExtPreview == 'zip' and not fileIsZk %}
         <li>
             <button
                 type="button"
@@ -70,12 +86,12 @@
         </li>
         {% if file.isPublicShareActive %}
         <li>
-            <button type="button" class="dropdown-item" data-files-row-action="copy-public-link" data-files-public-url="{{ url('file_public_landing', { publicToken: file.publicToken }) }}" aria-label="{{ 'files.action.copy_public_link_aria'|trans({}, 'messages', currentLocale) }}">{{ 'files.action.copy_public_link'|trans({}, 'messages', currentLocale) }}</button>
+            <button type="button" class="dropdown-item" data-files-row-action="copy-public-link" data-files-row-id="{{ file.id }}" data-storage-format="{{ file.storageFormat|default('server') }}" data-files-public-url="{{ url('file_public_landing', { publicToken: file.publicToken }) }}" aria-label="{{ 'files.action.copy_public_link_aria'|trans({}, 'messages', currentLocale) }}">{{ 'files.action.copy_public_link'|trans({}, 'messages', currentLocale) }}</button>
         </li>
         {% endif %}
         {% if file.isPublicPasswordGateActive %}
         <li>
-            <button type="button" class="dropdown-item" data-files-row-action="copy-public-link-with-password" data-files-row-id="{{ file.id }}" data-files-public-url="{{ url('file_public_landing', { publicToken: file.publicToken }) }}" aria-label="{{ 'files.action.copy_public_link_with_password_aria'|trans({}, 'messages', currentLocale) }}">{{ 'files.action.copy_public_link_with_password'|trans({}, 'messages', currentLocale) }}</button>
+            <button type="button" class="dropdown-item" data-files-row-action="copy-public-link-with-password" data-files-row-id="{{ file.id }}" data-storage-format="{{ file.storageFormat|default('server') }}" data-files-public-url="{{ url('file_public_landing', { publicToken: file.publicToken }) }}" aria-label="{{ 'files.action.copy_public_link_with_password_aria'|trans({}, 'messages', currentLocale) }}">{{ 'files.action.copy_public_link_with_password'|trans({}, 'messages', currentLocale) }}</button>
         </li>
         {% endif %}
         <li><hr class="dropdown-divider"></li>

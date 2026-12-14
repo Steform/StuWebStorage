@@ -73,7 +73,14 @@ final class ChunkedUploadService
         ?string $previousUploadId = null,
         ?string $batchId = null,
         ?string $clientKey = null,
+        string $storageFormat = 'server',
     ): array {
+        if (!in_array($storageFormat, ['server', 'zk01'], true)) {
+            $this->throwLogged('upload.session.format', 'chunk_upload.format_invalid', [
+                'owner_user_id' => $ownerUserId,
+                'format' => $storageFormat,
+            ]);
+        }
         $this->purgeExpiredForOwner($ownerUserId);
         if ($previousUploadId !== null && preg_match('/^[a-f0-9]{32}$/', $previousUploadId)) {
             $this->cancelSupersededSession($ownerUserId, $previousUploadId);
@@ -103,7 +110,7 @@ final class ChunkedUploadService
             $this->uploadDiagnosticLogger->fail('upload.session.quota', $sessionCtx, $e);
             throw $e;
         }
-        if (!$batchAdmitted) {
+        if (!$batchAdmitted && $storageFormat !== 'zk01') {
         try {
             $this->serverDiskSpaceService->assertFreeBytesForUploadEncryptPeak($expectedBytes);
         } catch (\RuntimeException $e) {
@@ -143,6 +150,7 @@ final class ChunkedUploadService
             'folder_retain_id' => $folderRetainId,
             'created_at' => time(),
             'next_chunk_index' => 0,
+            'format' => $storageFormat,
         ];
         if ($sanitizedRelativePath !== null && $sanitizedRelativePath !== '') {
             $meta['relative_path'] = $sanitizedRelativePath;
@@ -700,6 +708,29 @@ final class ChunkedUploadService
     public function resolvePartPath(int $ownerUserId, string $uploadId): string
     {
         return $this->partPath($ownerUserId, $uploadId);
+    }
+
+    /**
+     * @brief Remember the shared file created from a ZK01 session so finalize can be replayed.
+     * @param int $ownerUserId Owner id.
+     * @param string $uploadId Upload session id.
+     * @param int $sharedFileId Created row id.
+     * @return void
+     * @throws RuntimeException When the session meta cannot be read or written.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    public function rememberPublishedFile(int $ownerUserId, string $uploadId, int $sharedFileId): void
+    {
+        $meta = $this->loadMeta($ownerUserId, $uploadId);
+        if ($meta === null) {
+            throw new \RuntimeException('chunk_upload.session_not_found');
+        }
+        $meta['zk_shared_file_id'] = $sharedFileId;
+        $path = $this->metaPath($ownerUserId, $uploadId);
+        if (@file_put_contents($path, json_encode($meta, JSON_THROW_ON_ERROR)) === false) {
+            throw new \RuntimeException('chunk_upload.meta_write_failed');
+        }
     }
 
     /**

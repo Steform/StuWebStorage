@@ -11,6 +11,7 @@ use App\Entity\User;
 use App\Repository\DownloadArchiveRepository;
 use App\Repository\FolderRepository;
 use App\Repository\SharedFileRepository;
+use App\Service\Download\ClientZipRequiredException;
 use App\Service\Download\DownloadArchiveService;
 use App\Service\Download\DownloadGrantService;
 use App\Service\File\FilesQueryScopeResolver;
@@ -104,6 +105,14 @@ final class DownloadArchiveController extends AbstractController
                 $folderIds,
                 $effectiveOwnerId,
             );
+        } catch (ClientZipRequiredException $e) {
+            return new JsonResponse([
+                'status' => 'ok',
+                'archiveStatus' => 'client_zip',
+                'fileName' => $e->fileName,
+                'totalBytes' => $e->totalBytes,
+                'entries' => $e->entries,
+            ]);
         } catch (\RuntimeException $e) {
             $status = match ($e->getMessage()) {
                 'download.archive_too_large', 'download.archive_too_many_entries' => 413,
@@ -332,6 +341,14 @@ final class DownloadArchiveController extends AbstractController
                 $ownerId,
                 DownloadArchive::KIND_FOLDER,
             );
+        } catch (ClientZipRequiredException $e) {
+            return new JsonResponse([
+                'status' => 'ok',
+                'archiveStatus' => 'client_zip',
+                'fileName' => $e->fileName,
+                'totalBytes' => $e->totalBytes,
+                'entries' => $e->entries,
+            ]);
         } catch (\RuntimeException $e) {
             return new JsonResponse(['status' => 'error', 'message' => $e->getMessage()], 400);
         }

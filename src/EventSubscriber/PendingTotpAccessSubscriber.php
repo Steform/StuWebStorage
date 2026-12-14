@@ -54,6 +54,10 @@ class PendingTotpAccessSubscriber implements EventSubscriberInterface
         }
 
         $request = $event->getRequest();
+        // AbstractSessionListener (priority 128) starts the session before this
+        // subscriber (priority 0) on a normal request while framework.session.enabled
+        // is true. A request without a session also has no pending MFA flag, and
+        // public routes must stay reachable, so a missing session is not a block.
         if (!$request->hasSession()) {
             return;
         }

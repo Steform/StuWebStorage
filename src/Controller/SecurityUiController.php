@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Service\Auth\LoginAttemptBudget;
 use App\Service\Auth\TotpChallengeService;
 use App\Service\Auth\TrustedDeviceService;
 use App\Service\Notification\TotpEmailNotificationService;
@@ -17,6 +18,7 @@ use Symfony\Component\Security\Core\Exception\LogicException;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Authentication\AuthenticationUtils;
+use Symfony\Component\Security\Http\RememberMe\RememberMeHandlerInterface;
 use Twig\Environment;
 
 /**
@@ -31,6 +33,8 @@ class SecurityUiController
      * @param TotpEmailNotificationService $totpEmailNotificationService TOTP email sender.
      * @param TrustedDeviceService $trustedDeviceService Trusted device service.
      * @param CsrfTokenManagerInterface $csrfTokenManager CSRF token manager.
+     * @param RememberMeHandlerInterface $rememberMeHandler Remember-me cookie handler.
+     * @param LoginAttemptBudget $loginAttemptBudget Login-code attempt budget.
      * @return void
      * @date 2026-04-23
      * @author Stephane H.
@@ -40,7 +44,9 @@ class SecurityUiController
         private readonly TotpChallengeService $totpChallengeService,
         private readonly TotpEmailNotificationService $totpEmailNotificationService,
         private readonly TrustedDeviceService $trustedDeviceService,
-        private readonly CsrfTokenManagerInterface $csrfTokenManager
+        private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly RememberMeHandlerInterface $rememberMeHandler,
+        private readonly LoginAttemptBudget $loginAttemptBudget,
     ) {
     }
 
@@ -76,6 +82,22 @@ class SecurityUiController
      * @date 2026-04-23
      * @author Stephane H.
      */
+    /**
+     * @brief Restore a session when the browser still holds the remember-me proof.
+     * @return Response Empty 204 when the cookie and the proof match, 401 otherwise.
+     * @date 2026-12-10
+     * @author Stephane H.
+     */
+    #[Route('/login/remember-proof', name: 'app_login_remember_proof', methods: ['POST'])]
+    public function rememberProof(): Response
+    {
+        if (!$this->security->getUser() instanceof User) {
+            return new Response('', Response::HTTP_UNAUTHORIZED);
+        }
+
+        return new Response('', Response::HTTP_NO_CONTENT);
+    }
+
     #[Route('/login/check', name: 'app_login_check', methods: ['POST'])]
     public function loginCheck(): never
     {
@@ -190,12 +212,21 @@ class SecurityUiController
         }
 
         $totpCode = trim((string) $request->request->get('totp', ''));
+        $ip = (string) ($request->getClientIp() ?? 'unknown');
+        if (!$this->loginAttemptBudget->acceptTotpAttempt($user->getEmail(), $ip)) {
+            return new Response('', Response::HTTP_FOUND, ['Location' => '/login/totp?error=auth.totp.invalid']);
+        }
         if (!$this->totpChallengeService->validateLoginChallenge($user->getEmail(), $totpCode)) {
             return new Response('', Response::HTTP_FOUND, ['Location' => '/login/totp?error=auth.totp.invalid']);
         }
 
-        if ($request->hasSession() && (bool) $request->getSession()->get('auth.totp_remember', false)) {
+        $rememberRequested = false;
+        if ($request->hasSession()) {
+            $rememberRequested = filter_var($request->getSession()->get('auth.totp_remember', false), FILTER_VALIDATE_BOOL);
+        }
+        if ($rememberRequested) {
             $this->trustedDeviceService->trustDevice((int) $user->getId(), $request);
+            $this->rememberMeHandler->createRememberMeCookie($user);
         }
 
         if ($request->hasSession()) {
@@ -211,7 +242,7 @@ class SecurityUiController
      * @brief Bootstrap pending TOTP state after password success.
      * @param Request $request Current request.
      * @param User $user Authenticated user.
-     * @param bool $rememberRequested Remember-me explicit choice.
+     * @param bool $rememberRequested Remember-me choice already normalized with FILTER_VALIDATE_BOOL.
      * @return void
      * @date 2026-04-23
      * @author Stephane H.

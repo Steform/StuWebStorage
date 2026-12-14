@@ -115,6 +115,9 @@ class ShareGrantRepository extends ServiceEntityRepository
             ->setParameter('sid', $sharedFileId)
             ->getQuery()
             ->execute();
+        $this->getEntityManager()->createQuery(
+            'DELETE FROM App\Entity\ZkFileGrantKey grantKey WHERE grantKey.sharedFileId = :sid'
+        )->setParameter('sid', $sharedFileId)->execute();
     }
 
     /**
@@ -195,6 +198,9 @@ class ShareGrantRepository extends ServiceEntityRepository
             ->setParameter('gid', $granteeUserId)
             ->getQuery()
             ->execute();
+        $this->getEntityManager()->createQuery(
+            'DELETE FROM App\Entity\ZkFileGrantKey grantKey WHERE grantKey.sharedFileId = :sid AND grantKey.granteeUserId = :gid'
+        )->setParameter('sid', $sharedFileId)->setParameter('gid', $granteeUserId)->execute();
     }
 
     /**

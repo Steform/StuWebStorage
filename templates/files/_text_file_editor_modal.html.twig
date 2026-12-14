@@ -6,6 +6,7 @@
     aria-hidden="true"
     data-text-editor-preview-url-template="{{ path('files_preview', { id: 999999 }) }}"
     data-text-editor-save-url-template="{{ path('files_content_save', { id: 999999 }) }}"
+    data-text-editor-zk-save-url-template="{{ path('files_zk_content_save', { id: 999999 }) }}"
     data-text-editor-csrf="{{ csrf_token(csrfContentEdit) }}"
     data-text-editor-title="{{ 'files.text_editor.title'|trans({}, 'messages', currentLocale) }}"
     data-text-editor-save="{{ 'files.text_editor.save'|trans({}, 'messages', currentLocale) }}"

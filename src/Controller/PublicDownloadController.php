@@ -54,7 +54,7 @@ class PublicDownloadController
         private readonly DownloadGrantService $downloadGrantService,
         private readonly EncryptedRangeReader $encryptedRangeReader,
         private readonly int $publicDownloadInlineMaxBytes = 3145728,
-        private readonly int $publicDownloadTicketTtlSeconds = 7200,
+        private readonly int $publicDownloadTicketTtlSeconds = 172800,
     ) {
     }
 
@@ -152,7 +152,8 @@ class PublicDownloadController
 
         $resourceToken = $formatCode !== '' ? $token.':'.$formatCode : $token;
 
-        if ($this->isPasswordGateActive($sharedFile, $folder)) {
+        $zkFile = $sharedFile instanceof SharedFile && $sharedFile->isZk01();
+        if ($this->isPasswordGateActive($sharedFile, $folder) && !$zkFile) {
             $totpOk = $this->publicDownloadTotpService->verifyTotpCodeOnly($challenge, $inputCode);
             if (!$totpOk) {
                 return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.totp_required'], 401);
@@ -226,6 +227,9 @@ class PublicDownloadController
         $sharedFile = $this->sharedFileRepository->findOneByPublicToken($token);
         $folder = null;
         if ($sharedFile instanceof SharedFile) {
+            if ($sharedFile->isZk01()) {
+                return new JsonResponse(['status' => 'error', 'message' => 'zk.server_blind'], 409);
+            }
             if (!$sharedFile->isPublicShareActive() || !$sharedFile->isPublicPasswordGateActive()) {
                 return new JsonResponse(['status' => 'error', 'message' => 'download.challenge.resource_not_found'], 404);
             }
@@ -369,6 +373,16 @@ class PublicDownloadController
             'downloadUrl' => '/dl/file/'.$fileId.'?g='.rawurlencode($grant),
         ];
 
+        if ($sharedFile->isZk01()) {
+            $body['storageFormat'] = 'zk01';
+            $shareWrap = $this->sharedFileRepository->findZkShareWrap($fileId);
+            if (is_array($shareWrap)) {
+                $body['zkShare'] = $shareWrap;
+            }
+
+            return new JsonResponse($body);
+        }
+
         if ($byteLen <= $this->publicDownloadInlineMaxBytes) {
             try {
                 $decryptedContent = $this->fileEncryptionService->decryptFromStorage($storagePath);
@@ -458,22 +472,6 @@ class PublicDownloadController
         }
         $storagePath = $sharedFile->getStoragePath();
         if ($storagePath === '' || !is_readable($storagePath)) {
-            // #region agent log
-            @file_put_contents('/var/www/StuWebStorage/.cursor/debug-4c097e.log', json_encode([
-                'sessionId' => '4c097e',
-                'runId' => 'pre-fix',
-                'hypothesisId' => 'A',
-                'location' => 'PublicDownloadController.php:downloadFile',
-                'message' => 'explicit 500 public storage unreadable',
-                'data' => [
-                    'fileId' => (int) ($sharedFile->getId() ?? 0),
-                    'pathEmpty' => $storagePath === '',
-                    'exists' => $storagePath !== '' && file_exists($storagePath),
-                    'readable' => $storagePath !== '' && is_readable($storagePath),
-                ],
-                'timestamp' => (int) round(microtime(true) * 1000),
-            ], JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
-            // #endregion
             return new Response('storage_unreadable', Response::HTTP_NOT_FOUND);
         }
 

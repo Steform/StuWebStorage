@@ -13,6 +13,7 @@ use App\Service\Admin\ServerDiskSpaceService;
 use App\Service\Audit\UploadDiagnosticLogger;
 use App\Service\File\ChunkedUploadService;
 use App\Service\File\FileEncryptionService;
+use App\Service\File\V3SegmentIndexService;
 use App\Service\File\FolderPathMaterializerService;
 use App\Service\File\OpsRetention;
 use App\Service\File\UploadEncryptJobService;
@@ -149,6 +150,7 @@ final class UploadEncryptJobServiceRetryTest extends TestCase
         mkdir($sharedDir, 0777, true);
         $cipher = $sharedDir.'/live.dat';
         file_put_contents($cipher, 'ciphertext');
+        file_put_contents($cipher.'.cvf3idx', '{"version":1}');
         $metaPath = $jobsDir.'/'.$taskId.'.json';
         file_put_contents($metaPath, json_encode([
             'task_id' => $taskId,
@@ -164,6 +166,66 @@ final class UploadEncryptJobServiceRetryTest extends TestCase
         self::assertFileDoesNotExist($metaPath);
         self::assertFileExists($cipher);
         self::assertSame('ciphertext', (string) file_get_contents($cipher));
+        self::assertFileExists($cipher.'.cvf3idx');
+        self::assertSame('{"version":1}', (string) file_get_contents($cipher.'.cvf3idx'));
+    }
+
+    /**
+     * @brief A failed job drops the partial cipher and its CVF3 sidecar.
+     * @return void
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function testFailedJobRemovesPartialCipherAndV3Index(): void
+    {
+        $owner = 9;
+        $uploadId = str_repeat('e', 32);
+        $this->writeChunkSession($owner, $uploadId, 16);
+        $service = $this->makeService();
+        $created = $service->createFromUploadSession($owner, $uploadId, 100000);
+        $taskId = (string) $created['taskId'];
+        $metaPath = $this->tmpRoot.'/var/tasks/'.$owner.'/'.$taskId.'.json';
+        /** @var array<string, mixed> $meta */
+        $meta = json_decode((string) file_get_contents($metaPath), true, 512, JSON_THROW_ON_ERROR);
+        $cipher = (string) $meta['cipher_path'];
+        file_put_contents($cipher, 'partial');
+        file_put_contents($cipher.V3SegmentIndexService::INDEX_EXTENSION, '{"version":1}');
+
+        $this->failJob($service, $owner, $taskId, 'files.flash.storage_failed');
+
+        self::assertFileDoesNotExist($cipher);
+        self::assertFileDoesNotExist($cipher.V3SegmentIndexService::INDEX_EXTENSION);
+    }
+
+    /**
+     * @brief One encrypt tick of a real upload writes CVF3 and the neighboring index.
+     * @return void
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function testFinishedEncryptJobWritesCvf3AndIndex(): void
+    {
+        $owner = 9;
+        $uploadId = str_repeat('f', 32);
+        $plain = str_repeat('x', 24);
+        $this->writeChunkSession($owner, $uploadId, strlen($plain));
+        $service = $this->makeService(new FileEncryptionService(str_repeat('k', 32)));
+        $created = $service->createFromUploadSession($owner, $uploadId, 100000);
+        $taskId = (string) $created['taskId'];
+
+        $done = $service->tick($owner, $taskId);
+
+        self::assertSame('done', $done['status']);
+        $metaPath = $this->tmpRoot.'/var/tasks/'.$owner.'/'.$taskId.'.json';
+        /** @var array<string, mixed> $meta */
+        $meta = json_decode((string) file_get_contents($metaPath), true, 512, JSON_THROW_ON_ERROR);
+        $cipher = (string) $meta['cipher_path'];
+        $state = $meta['encrypt_state'];
+        self::assertIsArray($state);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{16}$/', (string) ($state['file_nonce'] ?? ''));
+        self::assertSame('CVF3', (string) file_get_contents($cipher, false, null, 0, 4));
+        self::assertFileExists($cipher.V3SegmentIndexService::INDEX_EXTENSION);
+        self::assertSame($plain, (new FileEncryptionService(str_repeat('k', 32)))->decryptFromStorage($cipher));
     }
 
     /**
@@ -217,7 +279,7 @@ final class UploadEncryptJobServiceRetryTest extends TestCase
      * @date 2026-11-27
      * @author Stephane H.
      */
-    private function makeService(): UploadEncryptJobService
+    private function makeService(?FileEncryptionService $encryption = null): UploadEncryptJobService
     {
         $folderTree = $this->createMock(FolderTreeService::class);
         $folderTree->method('resolveCurrentFolder')->willReturn(null);
@@ -253,7 +315,7 @@ final class UploadEncryptJobServiceRetryTest extends TestCase
         return new UploadEncryptJobService(
             $this->createMock(EntityManagerInterface::class),
             $folderTree,
-            $this->createMock(FileEncryptionService::class),
+            $encryption ?? $this->createMock(FileEncryptionService::class),
             $quota,
             $pathMat,
             $disk,
@@ -265,6 +327,21 @@ final class UploadEncryptJobServiceRetryTest extends TestCase
             ),
             $this->tmpRoot,
         );
+    }
+
+    /**
+     * @brief Purge must not append owner id or cipher path to an agent debug log.
+     * @return void
+     * @date 2026-12-09
+     * @author Stephane H.
+     */
+    public function testPurgeSourceHasNoAdHocDebugTelemetry(): void
+    {
+        $source = (string) file_get_contents(\dirname(__DIR__, 4).'/src/Service/File/UploadEncryptJobService.php');
+        self::assertNotSame('', $source);
+        foreach (['#region agent log', 'debug-0d4a6f', '.cursor/debug'] as $needle) {
+            self::assertStringNotContainsString($needle, $source);
+        }
     }
 
     /**

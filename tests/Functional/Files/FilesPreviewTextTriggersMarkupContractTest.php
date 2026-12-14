@@ -35,9 +35,18 @@ final class FilesPreviewTextTriggersMarkupContractTest extends TestCase
     public function testTwigTemplatesExposeTextPreviewTriggers(): void
     {
         $listing = $this->readSource('templates/files/_listing_fragment.html.twig');
-        self::assertStringContainsString("data-media-preview-type=\"text\"", $listing);
-        self::assertStringContainsString("path('files_preview', { id: file.id })", $listing);
+        self::assertStringContainsString('_listing_preview_attrs.html.twig', $listing);
+        self::assertStringContainsString('_grid_file_preview.html.twig', $listing);
         self::assertStringContainsString("'txt', 'log', 'md', 'markdown', 'json', 'csv', 'tsv', 'xml', 'yml', 'yaml', 'ini', 'conf'", $listing);
+
+        $listingAttrs = $this->readSource('templates/files/_listing_preview_attrs.html.twig');
+        self::assertStringContainsString("data-media-preview-type=\"text\"", $listingAttrs);
+        self::assertStringContainsString("path('files_preview', { id: file.id })", $listingAttrs);
+        self::assertStringContainsString('_zk_preview_trigger_attrs.html.twig', $listingAttrs);
+
+        $gridPreview = $this->readSource('templates/files/_grid_file_preview.html.twig');
+        self::assertStringContainsString("path('files_preview', { id: file.id })", $gridPreview);
+        self::assertStringContainsString('_zk_preview_trigger_attrs.html.twig', $gridPreview);
 
         $dropdown = $this->readSource('templates/files/_file_actions_dropdown.html.twig');
         self::assertStringContainsString('fileIsPreviewText', $dropdown);
@@ -53,20 +62,21 @@ final class FilesPreviewTextTriggersMarkupContractTest extends TestCase
         $dropdownShared = $this->readSource('templates/files/_file_actions_dropdown_shared_for_me.html.twig');
         self::assertStringContainsString('fileIsPreviewTextShared', $dropdownShared);
         self::assertStringContainsString('{% elseif fileIsPreviewTextShared %}text', $dropdownShared);
+        self::assertStringContainsString('_zk_preview_trigger_attrs.html.twig', $dropdownShared);
         self::assertStringNotContainsString('edit-text-open', $dropdownShared);
         self::assertStringNotContainsString('data-media-preview-text-editable', $dropdownShared);
 
         $paneOwned = $this->readSource('templates/files/components/_user_files_pane_owned_table.html.twig');
-        self::assertStringContainsString("data-media-preview-type=\"text\"", $paneOwned);
+        self::assertStringContainsString('_listing_preview_attrs.html.twig', $paneOwned);
 
         $paneShared = $this->readSource('templates/files/components/_user_files_pane_shared_table.html.twig');
-        self::assertStringContainsString('data-media-preview-type="text"', $paneShared);
+        self::assertStringContainsString('_listing_preview_attrs.html.twig', $paneShared);
 
         $paneOwnedGrid = $this->readSource('templates/files/components/_user_files_pane_owned_grid.html.twig');
-        self::assertStringContainsString(": 'text'))", $paneOwnedGrid);
+        self::assertStringContainsString('_grid_file_preview.html.twig', $paneOwnedGrid);
 
         $paneSharedGrid = $this->readSource('templates/files/components/_user_files_pane_shared_grid.html.twig');
-        self::assertStringContainsString(": 'text'))", $paneSharedGrid);
+        self::assertStringContainsString('_grid_file_preview.html.twig', $paneSharedGrid);
     }
 
     /**

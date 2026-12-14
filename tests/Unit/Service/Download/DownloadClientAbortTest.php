@@ -9,7 +9,6 @@ use App\Service\Download\DownloadResourceInterface;
 use App\Service\Download\EncryptedRangeReader;
 use App\Service\Download\RangeStreamResponder;
 use App\Service\File\FileEncryptionService;
-use App\Service\File\V2SegmentIndexService;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -48,8 +47,8 @@ final class DownloadClientAbortTest extends TestCase
         fclose($handle);
 
         try {
-            $encryption->encryptPlainFileToV2Storage($plain, $storage);
-            $reader = new EncryptedRangeReader($encryption, new V2SegmentIndexService($encryption));
+            $encryption->encryptPlainFileToV3Storage($plain, $storage);
+            $reader = new EncryptedRangeReader($encryption);
             $calls = 0;
             $bytes = 0;
             $beforePeak = memory_get_peak_usage(true);
@@ -75,7 +74,7 @@ final class DownloadClientAbortTest extends TestCase
         } finally {
             @unlink($plain);
             @unlink($storage);
-            @unlink($storage.'.cvf2idx');
+            @unlink($storage.'.cvf3idx');
         }
     }
 

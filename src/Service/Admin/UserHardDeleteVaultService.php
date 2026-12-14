@@ -2,6 +2,7 @@
 
 namespace App\Service\Admin;
 
+use App\Service\File\FileEncryptionKey;
 use RuntimeException;
 
 /**
@@ -11,15 +12,19 @@ class UserHardDeleteVaultService
 {
     private const CIPHER = 'aes-256-cbc';
 
+    private readonly string $vaultKey;
+
     /**
      * @brief Build hard delete vault encryption service.
-     * @param string $vaultKey Vault symmetric key.
+     * @param string $vaultKey Raw 32-byte key, or 64 hexadecimal characters. Same material as file encryption.
      * @return void
-     * @date 2026-04-28
+     * @throws \InvalidArgumentException When the key is not 32 bytes.
+     * @date 2026-12-09
      * @author Stephane H.
      */
-    public function __construct(private readonly string $vaultKey)
+    public function __construct(string $vaultKey)
     {
+        $this->vaultKey = FileEncryptionKey::parse($vaultKey);
     }
 
     /**

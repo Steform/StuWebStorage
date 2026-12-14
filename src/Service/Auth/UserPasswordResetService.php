@@ -144,9 +144,8 @@ class UserPasswordResetService
         }
 
         $resolvedLocale = $this->resolveLocale($resetRequest->getLocale());
-        $user->setPassword($this->passwordHasher->hashPassword($user, $password));
+        $user->replacePasswordHash($this->passwordHasher->hashPassword($user, $password));
         $user->setPasswordResetRequired(false);
-        $user->bumpSessionVersion();
         $resetRequest->consume();
         $this->trustedDeviceAdminService->revokeAll((int) $user->getId());
         $this->entityManager->flush();

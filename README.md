@@ -245,8 +245,9 @@ Symfony merges `.env` (defaults shipped with the repo) with `.env.local` (your m
 # APP_SECRET (32 hex chars)
 php -r "echo bin2hex(random_bytes(16)), PHP_EOL;"
 
-# APP_FILE_ENCRYPTION_KEY (64 hex chars = 32 bytes)
-php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+# APP_FILE_ENCRYPTION_KEY (64 hex chars = 32 bytes; any other length refuses to start).
+# Writes .env only when the variable is missing or empty. An existing value is left untouched.
+php -r '$p=".env"; $e=is_file($p)?file_get_contents($p):""; if(preg_match("/^APP_FILE_ENCRYPTION_KEY=\S+/m",$e)){fwrite(STDOUT,"APP_FILE_ENCRYPTION_KEY already set\n"); exit(0);} $k=bin2hex(random_bytes(32)); $e=preg_match("/^APP_FILE_ENCRYPTION_KEY=/m",$e)?preg_replace("/^APP_FILE_ENCRYPTION_KEY=.*$/m","APP_FILE_ENCRYPTION_KEY=$k",$e,1):rtrim($e)."\nAPP_FILE_ENCRYPTION_KEY=$k\n"; file_put_contents($p,$e); fwrite(STDOUT,"APP_FILE_ENCRYPTION_KEY written to .env\n");'
 ```
 
 **Local mail catcher (dev):** point `MAILER_DSN` to Mailpit or Mailhog, e.g. `smtp://127.0.0.1:1025`.
@@ -326,7 +327,46 @@ StuWebStorage/
 
 ## Security notes
 
+### Vault script fingerprint
+
+The vault page shows the SHA-256 of the three scripts that tab received, concatenated in this order:
+
+1. `public/js/vendor/hash-wasm-argon2-4.12.0.js`
+2. `public/js/zk01.js`
+3. `public/js/zk-vault.js`
+
+The reference is the **forge release of the tag you deploy**, read outside the site. On a checkout of that tag, before you install it:
+
+```bash
+php bin/console app:release:zk-script-fingerprint
+```
+
+Stdout is one line: 64 lowercase hex digits, a space, then `zk-scripts`. Paste that line into the release description. Compare the tab with that line.
+
+The line stays in the release description. It is not a file under `public/`, not a template value, and not an HTTP response. The page does not download it. Running the command on the instance that serves the scripts does not count: that machine can print a hash of whatever it is serving. A script changed after the tag makes the tab and the release line diverge. That is the signal.
+
+### Legacy storage purge
+
+Current files are **CVF3** (server AES-256-GCM) and **ZK01** (client vault). The purge removes every older storage version and every row that is not one of those two:
+
+- CVF2
+- v1, the old base64 blob, including files larger than 16 MiB
+- a `.dat` that is neither CVF3 nor ZK01 (`unreadable`)
+- a row whose `.dat` is already gone (`missing`): the row goes, nothing else is unlinked
+
+CVF3 and ZK01 stay, row and file. A CVF3 whose first four bytes are still `CVF3` stays even when the body is truncated. A row stored as `zk01` is not probed and is not deleted.
+
+Read the dry-run before deleting. `unreadable` and `missing` are listed with their ids. A CVF3 whose magic is gone would appear in that list and would be deleted.
+
+```bash
+php bin/console app:files:purge-legacy-cipher --dry-run
+php bin/console app:files:purge-legacy-cipher --execute
+```
+
+`--execute` is not reversible. It does not rewrite ancestors into CVF3 or ZK01. The operations-center purge of a finished encrypt job is a different command: it drops job metadata and leaves the live `.dat` in place.
+
 - Never commit `.env.local`, production secrets, or `APP_FILE_ENCRYPTION_KEY`
+- Back up ciphertext from `var/shared` only. Do not copy `.env` with it. Do not copy `var/plain` (plaintext scratch removed at the end of the request; a crash can leave a file there) or `var/tasks` (plaintext kept up to 24 hours so a failed encryption can be retried). Copying all of `var/` is wider than a ciphertext backup.
 - Use [`.env.exemple`](.env.exemple) as the reference template; keep real values only in `.env.local`
 - Key rotation requires re-encrypting existing files (not automated)
 - The site access gate is an **additional** control, not a substitute for authentication
