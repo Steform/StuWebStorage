@@ -9615,6 +9615,103 @@
         }
     }
 
+    var zkDownloadBarFileId = 0;
+
+    /**
+     * @brief Remove the in-row download bar.
+     * @return {void}
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    function clearZkDownloadBar() {
+        zkDownloadBarFileId = 0;
+        document.querySelectorAll('.zk-file-meter-row').forEach(function (row) {
+            row.classList.remove('zk-file-meter-row');
+            row.style.boxShadow = '';
+            row.style.backgroundColor = '';
+        });
+        var bars = document.querySelectorAll('[data-zk-download-bar], [data-zk-file-meter]');
+        bars.forEach(function (node) {
+            node.remove();
+        });
+    }
+
+    /**
+     * @brief Visible row host for a file id (table name cell, card, or mobile item).
+     * @param {number} fileId Shared file id.
+     * @return {HTMLElement|null}
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    function zkDownloadHost(fileId) {
+        var id = String(fileId).replace(/[^0-9]/g, '');
+        var nodes = document.querySelectorAll('[data-files-row-target="' + id + '"]');
+        var nameHost = null;
+        var nameArea = 0;
+        var index;
+        for (index = 0; index < nodes.length; index += 1) {
+            var node = nodes[index];
+            var isName = node.classList.contains('files-col-name')
+                || node.classList.contains('files-mobile-list__name')
+                || node.classList.contains('files-grid-card-compact__body');
+            if (!isName) {
+                continue;
+            }
+            var rect = node.getBoundingClientRect();
+            var area = rect.width * rect.height;
+            if (area > nameArea) {
+                nameHost = node;
+                nameArea = area;
+            }
+        }
+
+        return nameHost;
+    }
+
+    /**
+     * @brief Show receive or decrypt progress on one file row.
+     * @param {number} fileId Shared file id.
+     * @param {string} phase receive or decrypt.
+     * @param {number} percent 0 to 100.
+     * @return {void}
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    function paintZkDownloadBar(fileId, phase, percent) {
+        var host = zkDownloadHost(fileId);
+        if (!host) {
+            return;
+        }
+        if (zkDownloadBarFileId !== fileId) {
+            clearZkDownloadBar();
+            zkDownloadBarFileId = fileId;
+        }
+        var row = host.closest('tr, li, .card') || host;
+        row.classList.add('zk-file-meter-row');
+        var bar = host.querySelector('[data-zk-file-meter]');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.setAttribute('data-zk-file-meter', '1');
+            bar.className = 'zk-file-meter';
+            bar.setAttribute('role', 'progressbar');
+            bar.innerHTML = '<div class="zk-file-meter__label"></div><div class="zk-file-meter__track"><div class="zk-file-meter__fill"></div></div>';
+            host.appendChild(bar);
+        }
+        var safePercent = Math.max(0, Math.min(100, percent || 0));
+        var live = document.getElementById('files-live-region');
+        var labelKey = phase === 'decrypt' ? 'data-zk-download-decrypt' : 'data-zk-download-receive';
+        var label = live ? (live.getAttribute(labelKey) || '') : '';
+        var labelNode = bar.querySelector('.zk-file-meter__label');
+        var fillNode = bar.querySelector('.zk-file-meter__fill');
+        if (labelNode) {
+            labelNode.textContent = (label !== '' ? label : phase) + ' ' + String(safePercent) + ' %';
+        }
+        if (fillNode) {
+            fillNode.style.width = String(safePercent) + '%';
+        }
+        bar.setAttribute('aria-valuenow', String(safePercent));
+    }
+
     document.addEventListener('click', function (event) {
         var link = event.target.closest('[data-files-download-link]');
         if (!link) {
@@ -9634,8 +9731,23 @@
         }
         event.preventDefault();
         var tokenUrl = grantUrlTemplate.replace('999999', String(fileId));
-        if (link.getAttribute('data-storage-format') === 'zk01' && window.Zk01) {
-            window.Zk01.saveOwnedDownload(fileId, tokenUrl, csrfToken, link.getAttribute('data-files-download-name') || '', fileBytes).catch(function () {
+        var storageFormat = link.getAttribute('data-storage-format') || '';
+        if (storageFormat === 'zk01' && window.Zk01) {
+            paintZkDownloadBar(fileId, 'receive', 0);
+            window.Zk01.saveOwnedDownload(
+                fileId,
+                tokenUrl,
+                csrfToken,
+                link.getAttribute('data-files-download-name') || '',
+                fileBytes,
+                false,
+                function (phase, percent) {
+                    paintZkDownloadBar(fileId, phase, percent);
+                }
+            ).then(function () {
+                clearZkDownloadBar();
+            }            ).catch(function () {
+                clearZkDownloadBar();
                 if (liveRegionNode) {
                     liveRegionNode.textContent = 'zk.download_failed';
                 }

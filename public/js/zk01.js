@@ -12,6 +12,22 @@
     var OVERHEAD = 28;
     var vaultKey = null;
     var identityPrivate = null;
+
+    /**
+     * @brief Native WebCrypto, or the dev HTTP stand-in when the browser hides subtle.
+     * @return {SubtleCrypto}
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    function webSubtle() {
+        if (root.crypto && root.crypto.subtle) {
+            return root.crypto.subtle;
+        }
+        if (root.ZkDevSubtle) {
+            return root.ZkDevSubtle;
+        }
+        throw new Error('zk.subtle_missing');
+    }
     var PLAIN_CAP = 512 * 1024 * 1024;
     var TEXT_CAP = 20 * 1024 * 1024;
 
@@ -140,7 +156,7 @@
         var fileKeyRaw = new Uint8Array(32);
         root.crypto.getRandomValues(fileKeyRaw);
 
-        return root.crypto.subtle.importKey('raw', fileKeyRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (cryptoKey) {
+        return webSubtle().importKey('raw', fileKeyRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (cryptoKey) {
             var cacheIndex = -1;
             var cacheBytes = null;
 
@@ -159,7 +175,7 @@
                 root.crypto.getRandomValues(iv);
 
                 return file.slice(plainStart, plainStart + plainLen).arrayBuffer().then(function (plainBuffer) {
-                    return root.crypto.subtle.encrypt(
+                    return webSubtle().encrypt(
                         { name: 'AES-GCM', iv: iv, additionalData: segmentAad(index, plainLen, plainTotal), tagLength: 128 },
                         cryptoKey,
                         plainBuffer
@@ -235,8 +251,8 @@
                 root.crypto.getRandomValues(iv);
                 var aad = new TextEncoder().encode(String(fileId));
 
-                return root.crypto.subtle.importKey('raw', vaultKey, { name: 'AES-GCM' }, false, ['encrypt']).then(function (wrapKey) {
-                    return root.crypto.subtle.encrypt(
+                return webSubtle().importKey('raw', vaultKey, { name: 'AES-GCM' }, false, ['encrypt']).then(function (wrapKey) {
+                    return webSubtle().encrypt(
                         { name: 'AES-GCM', iv: iv, additionalData: aad, tagLength: 128 },
                         wrapKey,
                         fileKeyRaw
@@ -345,8 +361,8 @@
         var iv = new Uint8Array(12);
         root.crypto.getRandomValues(iv);
 
-        return root.crypto.subtle.importKey('raw', keyRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (key) {
-            return root.crypto.subtle.encrypt(
+        return webSubtle().importKey('raw', keyRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (key) {
+            return webSubtle().encrypt(
                 { name: 'AES-GCM', iv: iv, additionalData: aad, tagLength: 128 },
                 key,
                 plain
@@ -376,8 +392,8 @@
         var iv = raw.subarray(1, 13);
         var sealed = raw.subarray(13);
 
-        return root.crypto.subtle.importKey('raw', keyRaw, { name: 'AES-GCM' }, false, ['decrypt']).then(function (key) {
-            return root.crypto.subtle.decrypt(
+        return webSubtle().importKey('raw', keyRaw, { name: 'AES-GCM' }, false, ['decrypt']).then(function (key) {
+            return webSubtle().decrypt(
                 { name: 'AES-GCM', iv: iv, additionalData: aad, tagLength: 128 },
                 key,
                 sealed
@@ -440,16 +456,17 @@
      * @param {ReadableStream} body Ciphertext stream.
      * @param {Uint8Array} fileKey 32-byte file key.
      * @param {FileSystemWritableFileStream|null} writable Destination, or null to build a Blob.
+     * @param {function(string, number)|null} onProgress Phase and percent, or null.
      * @return {Promise<Blob|null>}
      * @date 2026-12-10
      * @author Stephane H.
      */
-    function decryptBody(body, fileKey, writable) {
+    function decryptBody(body, fileKey, writable, onProgress) {
         var reader = body.getReader();
         var state = { chunks: [] };
         var parts = [];
 
-        return root.crypto.subtle.importKey('raw', fileKey, { name: 'AES-GCM' }, false, ['decrypt']).then(function (aes) {
+        return webSubtle().importKey('raw', fileKey, { name: 'AES-GCM' }, false, ['decrypt']).then(function (aes) {
             return readExact(reader, state, HEADER_BYTES).then(function (header) {
                 var view = new DataView(header.buffer, header.byteOffset, header.byteLength);
                 var plainTotal = (view.getUint32(8) * 4294967296) + view.getUint32(12);
@@ -473,7 +490,12 @@
                         var iv = frame.subarray(0, 12);
                         var sealed = frame.subarray(12);
 
-                        return root.crypto.subtle.decrypt({
+                        if (typeof onProgress === 'function' && plainTotal > 0) {
+                            var donePlain = plainTotal - remaining;
+                            onProgress('decrypt', Math.min(99, Math.round(donePlain * 100 / plainTotal)));
+                        }
+
+                        return webSubtle().decrypt({
                             name: 'AES-GCM',
                             iv: iv,
                             additionalData: segmentAad(index, segPlain, plainTotal),
@@ -504,11 +526,12 @@
      * @param {Uint8Array} fileKey 32-byte file key.
      * @param {number} plainBytes Plaintext length.
      * @param {boolean} silent When true, return the blob without starting a download.
+     * @param {function(string, number)|null} onProgress Phase and percent, or null.
      * @return {Promise<Blob|null>}
      * @date 2026-12-10
      * @author Stephane H.
      */
-    function saveDecryptedDownload(url, fileName, fileKey, plainBytes, silent) {
+    function saveDecryptedDownload(url, fileName, fileKey, plainBytes, silent, onProgress) {
         var open = Promise.resolve(null);
         if (plainBytes > PLAIN_CAP) {
             if (typeof root.showSaveFilePicker !== 'function') {
@@ -524,8 +547,33 @@
                 if (!response.ok || !response.body) {
                     throw new Error('zk.download_failed');
                 }
+                var cipherTotal = parseInt(response.headers.get('content-length') || '0', 10);
+                var cipherRead = 0;
+                var source = response.body.getReader();
+                var tracked = new ReadableStream({
+                    pull: function (controller) {
+                        return source.read().then(function (step) {
+                            if (step.done) {
+                                controller.close();
 
-                return decryptBody(response.body, fileKey, writable).then(function (blob) {
+                                return;
+                            }
+                            cipherRead += step.value.byteLength;
+                            if (typeof onProgress === 'function') {
+                                var receivePercent = cipherTotal > 0
+                                    ? Math.min(99, Math.round(cipherRead * 100 / cipherTotal))
+                                    : 0;
+                                onProgress('receive', receivePercent);
+                            }
+                            controller.enqueue(step.value);
+                        });
+                    }
+                });
+                if (typeof onProgress === 'function') {
+                    onProgress('receive', 0);
+                }
+
+                return decryptBody(tracked, fileKey, writable, onProgress).then(function (blob) {
                     if (blob && !silent) {
                         var link = root.document.createElement('a');
                         link.href = URL.createObjectURL(blob);
@@ -576,21 +624,21 @@
                 sealed.set(cipher, 0);
                 sealed.set(tag, cipher.byteLength);
 
-                return root.crypto.subtle.importKey('raw', ephPub, { name: 'X25519' }, true, []).then(function (pub) {
-                    return root.crypto.subtle.deriveBits({ name: 'X25519', public: pub }, identityPrivate, 256);
+                return webSubtle().importKey('raw', ephPub, { name: 'X25519' }, true, []).then(function (pub) {
+                    return webSubtle().deriveBits({ name: 'X25519', public: pub }, identityPrivate, 256);
                 }).then(function (shared) {
-                    return root.crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveBits']);
+                    return webSubtle().importKey('raw', shared, 'HKDF', false, ['deriveBits']);
                 }).then(function (hkdf) {
-                    return root.crypto.subtle.deriveBits({
+                    return webSubtle().deriveBits({
                         name: 'HKDF',
                         hash: 'SHA-256',
                         salt: ephPub,
                         info: new TextEncoder().encode('sws-zk-file-key')
                     }, hkdf, 256);
                 }).then(function (aesRaw) {
-                    return root.crypto.subtle.importKey('raw', aesRaw, { name: 'AES-GCM' }, false, ['decrypt']);
+                    return webSubtle().importKey('raw', aesRaw, { name: 'AES-GCM' }, false, ['decrypt']);
                 }).then(function (aes) {
-                    return root.crypto.subtle.decrypt({
+                    return webSubtle().decrypt({
                         name: 'AES-GCM',
                         iv: iv,
                         additionalData: new TextEncoder().encode(String(fileId)),
@@ -624,11 +672,12 @@
      * @param {string} fileName File name.
      * @param {number} plainBytes Plaintext length.
      * @param {boolean} silent When true, return the blob without starting a download.
+     * @param {function(string, number)|null} onProgress Phase and percent, or null.
      * @return {Promise<Blob|null>}
      * @date 2026-12-10
      * @author Stephane H.
      */
-    function saveOwnedDownload(fileId, tokenUrl, csrf, fileName, plainBytes, silent) {
+    function saveOwnedDownload(fileId, tokenUrl, csrf, fileName, plainBytes, silent, onProgress) {
         var body = new URLSearchParams();
         body.append('_csrf_token', csrf);
 
@@ -653,7 +702,7 @@
                         downloadUrl += (downloadUrl.indexOf('?') >= 0 ? '&' : '?') + 'g=' + encodeURIComponent(grant);
                     }
 
-                    return saveDecryptedDownload(downloadUrl, fileName, key, plainBytes, silent);
+                    return saveDecryptedDownload(downloadUrl, fileName, key, plainBytes, silent, onProgress);
                 });
             });
         });
@@ -699,7 +748,7 @@
         var cipher = new Uint8Array(expectedLength(plainTotal));
         cipher.set(headerBytes(plainTotal), 0);
 
-        return root.crypto.subtle.importKey('raw', fileKeyRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (cryptoKey) {
+        return webSubtle().importKey('raw', fileKeyRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (cryptoKey) {
             var index = 0;
             var cursor = HEADER_BYTES;
 
@@ -718,7 +767,7 @@
                 var iv = new Uint8Array(12);
                 root.crypto.getRandomValues(iv);
 
-                return root.crypto.subtle.encrypt(
+                return webSubtle().encrypt(
                     { name: 'AES-GCM', iv: iv, additionalData: segmentAad(index, plainLen, plainTotal), tagLength: 128 },
                     cryptoKey,
                     plainBytes.subarray(plainStart, plainStart + plainLen)
@@ -1041,16 +1090,16 @@
     function wrapForRecipient(fileId, fileKey, publicKeyB64) {
         var pubBytes = base64UrlToBytes(publicKeyB64);
 
-        return root.crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']).then(function (pair) {
-            return root.crypto.subtle.exportKey('raw', pair.publicKey).then(function (eph) {
+        return webSubtle().generateKey({ name: 'X25519' }, true, ['deriveBits']).then(function (pair) {
+            return webSubtle().exportKey('raw', pair.publicKey).then(function (eph) {
                 var ephPub = new Uint8Array(eph);
 
-                return root.crypto.subtle.importKey('raw', pubBytes, { name: 'X25519' }, true, []).then(function (pub) {
-                    return root.crypto.subtle.deriveBits({ name: 'X25519', public: pub }, pair.privateKey, 256);
+                return webSubtle().importKey('raw', pubBytes, { name: 'X25519' }, true, []).then(function (pub) {
+                    return webSubtle().deriveBits({ name: 'X25519', public: pub }, pair.privateKey, 256);
                 }).then(function (shared) {
-                    return root.crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveBits']);
+                    return webSubtle().importKey('raw', shared, 'HKDF', false, ['deriveBits']);
                 }).then(function (hkdf) {
-                    return root.crypto.subtle.deriveBits({
+                    return webSubtle().deriveBits({
                         name: 'HKDF',
                         hash: 'SHA-256',
                         salt: ephPub,
@@ -1060,8 +1109,8 @@
                     var iv = new Uint8Array(12);
                     root.crypto.getRandomValues(iv);
 
-                    return root.crypto.subtle.importKey('raw', aesRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (aes) {
-                        return root.crypto.subtle.encrypt({
+                    return webSubtle().importKey('raw', aesRaw, { name: 'AES-GCM' }, false, ['encrypt']).then(function (aes) {
+                        return webSubtle().encrypt({
                             name: 'AES-GCM',
                             iv: iv,
                             additionalData: new TextEncoder().encode(String(fileId)),
@@ -1099,7 +1148,7 @@
         }
 
         return unwrapBytes(vaultKey, wrap, new TextEncoder().encode('x25519-private')).then(function (raw) {
-            return root.crypto.subtle.importKey('raw', raw, { name: 'X25519' }, false, ['deriveBits']);
+            return webSubtle().importKey('raw', raw, { name: 'X25519' }, false, ['deriveBits']);
         }).then(function (key) {
             setIdentity(key);
         });

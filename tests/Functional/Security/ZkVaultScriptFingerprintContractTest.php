@@ -63,7 +63,7 @@ final class ZkVaultScriptFingerprintContractTest extends WebTestCase
         self::assertStringNotContainsString('scriptSha256', $twig);
 
         $script = $this->readSource('public/js/zk-vault.js');
-        self::assertStringContainsString("crypto.subtle.digest('SHA-256'", $script);
+        self::assertStringContainsString("webSubtle().digest('SHA-256'", $script);
         self::assertStringContainsString('js/vendor/hash-wasm-argon2-4.12.0.js', $script);
         self::assertStringContainsString("'js/zk01.js'", $script);
         self::assertStringContainsString("'js/zk-vault.js'", $script);

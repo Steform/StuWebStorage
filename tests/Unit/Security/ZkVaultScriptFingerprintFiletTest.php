@@ -81,7 +81,7 @@ final class ZkVaultScriptFingerprintFiletTest extends TestCase
         self::assertGreaterThan($mainStart, $checkStart);
         $main = substr($twig, $mainStart, $checkStart - $mainStart);
 
-        self::assertStringContainsString("crypto.subtle.digest('SHA-256'", $script);
+        self::assertStringContainsString("webSubtle().digest('SHA-256'", $script);
         self::assertStringNotContainsString('secretInput.disabled = !ready', $script);
         self::assertStringNotContainsString('if (!comparisonReady())', $script);
         self::assertStringNotContainsString('function comparisonReady()', $script);

@@ -12,6 +12,32 @@
     var vaultRecord = null;
 
     /**
+     * @brief Native WebCrypto, or the dev HTTP stand-in when the browser hides subtle.
+     * @return {SubtleCrypto}
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    function webSubtle() {
+        if (root.crypto && root.crypto.subtle) {
+            return root.crypto.subtle;
+        }
+        if (root.ZkDevSubtle) {
+            return root.ZkDevSubtle;
+        }
+        throw new Error('zk.subtle_missing');
+    }
+
+    /**
+     * @brief Whether vault crypto can run. Production HTTP stays false.
+     * @return {boolean}
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    function hasVaultSubtle() {
+        return !!(root.crypto && root.crypto.subtle) || !!root.ZkDevSubtle;
+    }
+
+    /**
      * @brief Argon2id of the vault secret or a share password.
      * @param {string} secret Secret typed in this page.
      * @param {Uint8Array} salt 16-byte salt.
@@ -120,14 +146,14 @@
     function createIdentity(vaultKey) {
         var generate;
         try {
-            generate = root.crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
+            generate = webSubtle().generateKey({ name: 'X25519' }, true, ['deriveBits']);
         } catch (error) {
             return Promise.resolve(null);
         }
 
         return Promise.resolve(generate).then(function (pair) {
-            return root.crypto.subtle.exportKey('raw', pair.publicKey).then(function (pub) {
-                return root.crypto.subtle.exportKey('raw', pair.privateKey).then(function (priv) {
+            return webSubtle().exportKey('raw', pair.publicKey).then(function (pub) {
+                return webSubtle().exportKey('raw', pair.privateKey).then(function (priv) {
                     return root.Zk01.wrapBytes(
                         vaultKey,
                         new Uint8Array(priv),
@@ -233,11 +259,11 @@
                 joined.set(new Uint8Array(buffers[cursor]), offset);
                 offset += buffers[cursor].byteLength;
             }
-            if (!root.crypto || !root.crypto.subtle) {
+            if (!hasVaultSubtle()) {
                 throw new Error('zk.fingerprint_missing');
             }
 
-            return root.crypto.subtle.digest('SHA-256', joined);
+            return webSubtle().digest('SHA-256', joined);
         }).then(function (digest) {
             return bytesToHex(new Uint8Array(digest));
         });
@@ -521,6 +547,12 @@
                 revealRecoveryStep(true);
             }).catch(function () {
                 recoveryStored = false;
+                if (!hasVaultSubtle()) {
+                    syncCreateContinue();
+                    showError(modal.getAttribute('data-msg-insecure') || '');
+
+                    return;
+                }
                 revealRecoveryStep(false);
                 showError(modal.getAttribute('data-msg-failed') || '');
             });
@@ -762,13 +794,35 @@
         if (recoveryCheck) {
             recoveryCheck.addEventListener('change', syncFinish);
         }
+        /**
+         * @brief Copy the recovery key. The clipboard API is absent on HTTP, so a selection is used there.
+         * @param {string} key Recovery key text.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function copyRecoveryKey(key) {
+            if (root.navigator.clipboard && root.navigator.clipboard.writeText) {
+                root.navigator.clipboard.writeText(key);
+
+                return;
+            }
+            var area = root.document.createElement('textarea');
+            area.value = key;
+            area.setAttribute('readonly', '');
+            root.document.body.appendChild(area);
+            area.select();
+            root.document.execCommand('copy');
+            area.remove();
+        }
+
         if (copyButton) {
             copyButton.addEventListener('click', function () {
                 var key = recoveryCode ? String(recoveryCode.textContent || '').trim() : '';
-                if (key === '' || !root.navigator.clipboard) {
+                if (key === '') {
                     return;
                 }
-                root.navigator.clipboard.writeText(key);
+                copyRecoveryKey(key);
             });
         }
         if (cancelButton) {

@@ -2,7 +2,7 @@
 {% set currentLocale = app.request.locale|default('fr') %}
 
 {% block stylesheets %}
-    <link href="{{ asset('css/files-space.css') }}?v=20260630-mobile-ux" rel="stylesheet">
+    <link href="{{ asset('css/files-space.css') }}?v=20261214-zk-file-meter-row" rel="stylesheet">
     <link href="{{ asset('css/text-file-editor.css') }}?v=20260626" rel="stylesheet">
 {% endblock %}
 
@@ -578,6 +578,8 @@
             class="files-live-region"
             {% if not adminContext|default(false) %}data-zk-vault="1"{% endif %}
             data-msg-vault-locked="{{ 'zk.vault_locked'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-zk-download-receive="{{ 'zk.download_receive'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-zk-download-decrypt="{{ 'zk.download_decrypt'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-msg-zk-preview-failed="{{ 'zk.preview_failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-msg-zk-too-large="{{ 'zk.too_large'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-files-msg-selection-multi-pane="{{ 'files.selection.multi_pane_error'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
@@ -652,7 +654,8 @@
         <div class="modal fade" id="zk-vault-modal" tabindex="-1" aria-labelledby="zk-vault-title" data-bs-backdrop="static" data-bs-keyboard="false"
             data-label-create="{{ 'zk.vault.create'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-label-unlock="{{ 'zk.vault.unlock'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
-            data-msg-failed="{{ 'zk.vault.failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}">
+            data-msg-failed="{{ 'zk.vault.failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
+            data-msg-insecure="{{ 'zk.vault.insecure'|trans({}, 'messages', currentLocale)|e('html_attr') }}">
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
@@ -729,6 +732,10 @@
                 </div>
             </div>
         </div>
+        {% endif %}
+        {% if app.environment == 'dev' %}
+        <script src="{{ asset('js/vendor/tweetnacl-1.0.3.min.js') }}?v=1.0.3" defer></script>
+        <script src="{{ asset('js/zk-subtle-dev.js') }}?v={{ 'now'|date('U') }}" defer></script>
         {% endif %}
         <script src="{{ asset('js/vendor/hash-wasm-argon2-4.12.0.js') }}?v=4.12.0" defer></script>
         <script src="{{ asset('js/zk01.js') }}?v={{ 'now'|date('U') }}" defer></script>

@@ -765,6 +765,44 @@ html[data-bs-theme="light"] .files-space-page .files-listing-shell.files-drop-zo
     white-space: nowrap;
 }
 
+tr.zk-file-meter-row > td,
+tr.zk-file-meter-row > th {
+    background-color: rgba(13, 110, 253, 0.18) !important;
+    box-shadow: inset 0 0 0 9999px rgba(13, 110, 253, 0.18) !important;
+}
+
+li.zk-file-meter-row,
+.card.zk-file-meter-row {
+    background-color: rgba(13, 110, 253, 0.18) !important;
+    box-shadow: inset 4px 0 0 #0d6efd;
+}
+
+.zk-file-meter {
+    pointer-events: none;
+    margin-top: 0.25rem;
+}
+
+.zk-file-meter__label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--bs-body-color, #212529);
+}
+
+.zk-file-meter__track {
+    height: 8px;
+    margin-top: 0.15rem;
+    background: rgba(13, 110, 253, 0.25);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.zk-file-meter__fill {
+    height: 100%;
+    background: #0d6efd;
+}
+
 .files-space-page .breadcrumb {
     overflow-x: auto;
     flex-wrap: nowrap;
