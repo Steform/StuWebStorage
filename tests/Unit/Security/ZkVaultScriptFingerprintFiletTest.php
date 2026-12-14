@@ -64,19 +64,33 @@ final class ZkVaultScriptFingerprintFiletTest extends TestCase
     }
 
     /**
-     * @brief S3. The page hashes the received scripts and keeps the secret disabled without the comparison box.
+     * @brief S3. The main secret is not disabled until a fingerprint box is checked.
      * @return void
-     * @date 2026-12-10
+     * @date 2026-12-14
      * @author Stephane H.
      */
-    public function testS3BrowserDigestStaysDisabledWithoutTheComparison(): void
+    public function testS3MainSecretIsNotGatedByTheFingerprintBox(): void
     {
         $script = $this->readSource('public/js/zk-vault.js');
+        $twig = $this->readSource('templates/files/index.html.twig');
+        $mainStart = strpos($twig, 'id="zk-vault-modal"');
+        $checkStart = strpos($twig, 'id="zk-vault-check-modal"');
+
+        self::assertNotFalse($mainStart);
+        self::assertNotFalse($checkStart);
+        self::assertGreaterThan($mainStart, $checkStart);
+        $main = substr($twig, $mainStart, $checkStart - $mainStart);
 
         self::assertStringContainsString("crypto.subtle.digest('SHA-256'", $script);
-        self::assertStringContainsString('compareCheck.checked', $script);
-        self::assertStringContainsString('secretInput.disabled = !ready', $script);
-        self::assertGreaterThanOrEqual(3, substr_count($script, 'if (!comparisonReady())'));
+        self::assertStringNotContainsString('secretInput.disabled = !ready', $script);
+        self::assertStringNotContainsString('if (!comparisonReady())', $script);
+        self::assertStringNotContainsString('function comparisonReady()', $script);
+        self::assertStringNotContainsString('data-zk-fingerprint', $main);
+        self::assertStringNotContainsString('data-zk-fingerprint-compared', $twig);
+        self::assertStringContainsString('data-zk-secret-new', $main);
+        self::assertDoesNotMatchRegularExpression('/data-zk-secret-new[^>]*disabled/', $main);
+        self::assertStringContainsString('data-zk-verify', $main);
+        self::assertStringContainsString('<code class="d-block small text-break mb-3" data-zk-fingerprint></code>', $twig);
         self::assertStringNotContainsString('scriptSha256', $script);
     }
 

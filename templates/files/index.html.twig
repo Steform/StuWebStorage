@@ -652,39 +652,69 @@
         <div class="modal fade" id="zk-vault-modal" tabindex="-1" aria-labelledby="zk-vault-title" data-bs-backdrop="static" data-bs-keyboard="false"
             data-label-create="{{ 'zk.vault.create'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
             data-label-unlock="{{ 'zk.vault.unlock'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
-            data-msg-failed="{{ 'zk.vault.failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}"
-            data-msg-fingerprint="{{ 'zk.vault.fingerprint_missing'|trans({}, 'messages', currentLocale)|e('html_attr') }}">
+            data-msg-failed="{{ 'zk.vault.failed'|trans({}, 'messages', currentLocale)|e('html_attr') }}">
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h2 class="modal-title h5" id="zk-vault-title">{{ 'zk.vault.title'|trans({}, 'messages', currentLocale) }}</h2>
                     </div>
                     <div class="modal-body">
-                        <p class="small text-body-secondary">{{ 'zk.vault.intro'|trans({}, 'messages', currentLocale) }}</p>
-                        <p class="small mb-1">{{ 'zk.vault.fingerprint'|trans({}, 'messages', currentLocale) }}</p>
-                        <code class="d-block small text-break mb-3" data-zk-fingerprint></code>
-                        <div class="form-check mb-3">
-                            <input class="form-check-input" type="checkbox" id="zk-vault-fingerprint-compared" data-zk-fingerprint-compared autocomplete="off">
-                            <label class="form-check-label" for="zk-vault-fingerprint-compared">{{ 'zk.vault.fingerprint_compared'|trans({}, 'messages', currentLocale) }}</label>
+                        <div data-zk-create-step="1">
+                            <p class="fw-semibold mb-2">{{ 'zk.vault.step1_title'|trans({}, 'messages', currentLocale) }}</p>
+                            <p class="small text-body-secondary">{{ 'zk.vault.step1_hint'|trans({}, 'messages', currentLocale) }}</p>
+                            <label class="form-label" for="zk-vault-secret-new">{{ 'zk.vault.secret_label'|trans({}, 'messages', currentLocale) }}</label>
+                            <input class="form-control mb-3" type="password" id="zk-vault-secret-new" data-zk-secret-new autocomplete="new-password">
+                            <label class="form-label" for="zk-vault-secret-confirm">{{ 'zk.vault.secret_confirm'|trans({}, 'messages', currentLocale) }}</label>
+                            <input class="form-control mb-3" type="password" id="zk-vault-secret-confirm" data-zk-secret-confirm autocomplete="new-password">
+                            <a href="{{ path('zk_vault_help_secret') }}" target="_blank" rel="noopener noreferrer">{{ 'zk.vault.help'|trans({}, 'messages', currentLocale) }}</a>
                         </div>
-                        <label class="form-label" for="zk-vault-secret">{{ 'zk.vault.secret_label'|trans({}, 'messages', currentLocale) }}</label>
-                        <input class="form-control mb-3" type="password" id="zk-vault-secret" data-zk-secret autocomplete="off" disabled>
-                        <label class="form-label" for="zk-vault-recovery-input">{{ 'zk.vault.recovery_input'|trans({}, 'messages', currentLocale) }}</label>
-                        <input class="form-control" type="text" id="zk-vault-recovery-input" data-zk-recovery-input autocomplete="off" disabled>
-                        <div class="alert alert-warning d-none mt-3" data-zk-error></div>
-                        <div class="border rounded p-3 mt-3 d-none" data-zk-recovery-box>
-                            <p class="small mb-2">{{ 'zk.vault.recovery_once'|trans({}, 'messages', currentLocale) }}</p>
-                            <code class="d-block small text-break mb-2" data-zk-recovery-code></code>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="zk-vault-recovery-check" data-zk-recovery-check>
-                                <label class="form-check-label" for="zk-vault-recovery-check">{{ 'zk.vault.recovery_copied'|trans({}, 'messages', currentLocale) }}</label>
+                        <div class="d-none" data-zk-create-step="2">
+                            <p class="fw-semibold mb-2">{{ 'zk.vault.step2_title'|trans({}, 'messages', currentLocale) }}</p>
+                            <p class="small text-body-secondary">{{ 'zk.vault.step2_hint'|trans({}, 'messages', currentLocale) }}</p>
+                            <p class="small text-body-secondary d-none" data-zk-recovery-lost>{{ 'zk.vault.recovery_lost'|trans({}, 'messages', currentLocale) }}</p>
+                            <div class="border rounded p-3 mt-3 d-none" data-zk-recovery-box>
+                                <code class="d-block small text-break mb-2" data-zk-recovery-code></code>
+                                <button type="button" class="btn btn-outline-secondary btn-sm mb-3" data-zk-copy>{{ 'zk.vault.copy'|trans({}, 'messages', currentLocale) }}</button>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="zk-vault-recovery-check" data-zk-recovery-check>
+                                    <label class="form-check-label" for="zk-vault-recovery-check">{{ 'zk.vault.recovery_copied'|trans({}, 'messages', currentLocale) }}</label>
+                                </div>
                             </div>
+                            <a class="d-inline-block mt-3" href="{{ path('zk_vault_help_recovery') }}" target="_blank" rel="noopener noreferrer">{{ 'zk.vault.help'|trans({}, 'messages', currentLocale) }}</a>
                         </div>
+                        <div class="d-none" data-zk-unlock-panel>
+                        <p class="small text-body-secondary">{{ 'zk.vault.intro'|trans({}, 'messages', currentLocale) }}</p>
+                        <label class="form-label" for="zk-vault-secret">{{ 'zk.vault.secret_label'|trans({}, 'messages', currentLocale) }}</label>
+                        <input class="form-control mb-3" type="password" id="zk-vault-secret" data-zk-secret autocomplete="off">
+                        <label class="form-label" for="zk-vault-recovery-input">{{ 'zk.vault.recovery_input'|trans({}, 'messages', currentLocale) }}</label>
+                        <input class="form-control" type="text" id="zk-vault-recovery-input" data-zk-recovery-input autocomplete="off">
+                        </div>
+                        <div class="alert alert-warning d-none mt-3" data-zk-error></div>
                         <input type="hidden" data-zk-csrf value="{{ csrf_token('zk_vault') }}">
                     </div>
                     <div class="modal-footer">
+                        <button type="button" class="btn btn-link me-auto" data-zk-verify>{{ 'zk.vault.verify'|trans({}, 'messages', currentLocale) }}</button>
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-zk-later>{{ 'zk.vault.later'|trans({}, 'messages', currentLocale) }}</button>
-                        <button type="button" class="btn btn-primary" data-zk-submit disabled>{{ 'zk.vault.create'|trans({}, 'messages', currentLocale) }}</button>
+                        <button type="button" class="btn btn-outline-secondary d-none" data-zk-cancel>{{ 'zk.vault.cancel'|trans({}, 'messages', currentLocale) }}</button>
+                        <button type="button" class="btn btn-primary" data-zk-continue disabled>{{ 'zk.vault.continue'|trans({}, 'messages', currentLocale) }}</button>
+                        <button type="button" class="btn btn-primary d-none" data-zk-finish disabled>{{ 'zk.vault.finish'|trans({}, 'messages', currentLocale) }}</button>
+                        <button type="button" class="btn btn-primary d-none" data-zk-submit>{{ 'zk.vault.create'|trans({}, 'messages', currentLocale) }}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="modal fade" id="zk-vault-check-modal" tabindex="-1" aria-labelledby="zk-vault-check-title" data-bs-backdrop="false" data-bs-keyboard="true" style="pointer-events: none;">
+            <div class="modal-dialog mt-3" style="pointer-events: auto;">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5" id="zk-vault-check-title">{{ 'zk.vault.verify'|trans({}, 'messages', currentLocale) }}</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ 'zk.vault.cancel'|trans({}, 'messages', currentLocale) }}"></button>
+                    </div>
+                    <div class="modal-body" data-msg-fingerprint="{{ 'zk.vault.fingerprint_missing'|trans({}, 'messages', currentLocale)|e('html_attr') }}">
+                        <p class="small text-body-secondary">{{ 'zk.vault.verify_hint'|trans({}, 'messages', currentLocale) }}</p>
+                        <code class="d-block small text-break mb-3" data-zk-fingerprint></code>
+                        <p class="small text-body-secondary d-none" data-zk-check-error></p>
+                        <a href="{{ path('zk_vault_help_verify') }}" target="_blank" rel="noopener noreferrer">{{ 'zk.vault.help'|trans({}, 'messages', currentLocale) }}</a>
                     </div>
                 </div>
             </div>

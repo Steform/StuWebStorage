@@ -254,8 +254,23 @@
         if (!modal || !root.Zk01 || !root.bootstrap) {
             return;
         }
-        var hashNode = modal.querySelector('[data-zk-fingerprint]');
-        var compareCheck = modal.querySelector('[data-zk-fingerprint-compared]');
+        var checkModal = root.document.getElementById('zk-vault-check-modal');
+        var hashNode = checkModal ? checkModal.querySelector('[data-zk-fingerprint]') : null;
+        var checkError = checkModal ? checkModal.querySelector('[data-zk-check-error]') : null;
+        var verifyButton = modal.querySelector('[data-zk-verify]');
+        var checkDialog = checkModal ? root.bootstrap.Modal.getOrCreateInstance(checkModal) : null;
+        var secretNew = modal.querySelector('[data-zk-secret-new]');
+        var secretConfirm = modal.querySelector('[data-zk-secret-confirm]');
+        var continueButton = modal.querySelector('[data-zk-continue]');
+        var finishButton = modal.querySelector('[data-zk-finish]');
+        var cancelButton = modal.querySelector('[data-zk-cancel]');
+        var laterButton = modal.querySelector('[data-zk-later]');
+        var copyButton = modal.querySelector('[data-zk-copy]');
+        var recoveryLost = modal.querySelector('[data-zk-recovery-lost]');
+        var recoveryStored = false;
+        var createStep = modal.querySelector('[data-zk-create-step="1"]');
+        var createNext = modal.querySelector('[data-zk-create-step="2"]');
+        var unlockPanel = modal.querySelector('[data-zk-unlock-panel]');
         var secretInput = modal.querySelector('[data-zk-secret]');
         var recoveryInput = modal.querySelector('[data-zk-recovery-input]');
         var submit = modal.querySelector('[data-zk-submit]');
@@ -273,10 +288,13 @@
             });
         }
         modal.addEventListener('hidden.bs.modal', function () {
-            if (compareCheck) {
-                compareCheck.checked = false;
+            if (secretNew) {
+                secretNew.value = '';
             }
-            syncSecretGate();
+            if (secretConfirm) {
+                secretConfirm.value = '';
+            }
+            showVaultMode();
             if (reopen && !root.Zk01.hasVaultKey()) {
                 reopen.classList.remove('d-none');
             }
@@ -296,99 +314,271 @@
          * @date 2026-12-10
          * @author Stephane H.
          */
-        function comparisonReady() {
-            var hex = hashNode ? String(hashNode.textContent || '').replace(/\s+/g, '') : '';
+        /**
+         * @brief Two matching secrets of at least 12 characters.
+         * @return {boolean}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function createSecretReady() {
+            var first = secretNew ? secretNew.value : '';
+            var second = secretConfirm ? secretConfirm.value : '';
 
-            return /^[0-9a-f]{64}$/.test(hex) && !!(compareCheck && compareCheck.checked);
+            return first.length >= 12 && first === second;
         }
 
         /**
-         * @brief Enable the secret, the recovery code and submit only after a shown fingerprint and a checked comparison.
+         * @brief Enable Continuer only when the two secrets match and are long enough.
          * @return {void}
-         * @date 2026-12-10
+         * @date 2026-12-14
          * @author Stephane H.
          */
-        function syncSecretGate() {
-            var ready = comparisonReady();
-            if (secretInput) {
-                secretInput.disabled = !ready;
-            }
-            if (recoveryInput) {
-                recoveryInput.disabled = !ready;
-            }
-            if (submit) {
-                submit.disabled = !ready;
-                if (ready) {
-                    submit.textContent = vaultRecord && vaultRecord.configured
-                        ? (modal.getAttribute('data-label-unlock') || '')
-                        : (modal.getAttribute('data-label-create') || '');
-                }
+        function syncCreateContinue() {
+            if (continueButton) {
+                continueButton.disabled = !createSecretReady();
             }
         }
 
         /**
-         * @brief Keep the secret disabled when the received fingerprint cannot be shown.
+         * @brief Show the secret step. Nothing is stored.
          * @return {void}
-         * @date 2026-12-10
+         * @date 2026-12-14
          * @author Stephane H.
          */
-        function refuseFingerprint() {
-            if (hashNode) {
-                hashNode.textContent = '';
+        function showCreateStep() {
+            if (createStep) {
+                createStep.classList.remove('d-none');
             }
-            if (compareCheck) {
-                compareCheck.checked = false;
+            if (createNext) {
+                createNext.classList.add('d-none');
             }
-            syncSecretGate();
-            showError(modal.getAttribute('data-msg-fingerprint') || '');
-            dialog.show();
+            if (continueButton) {
+                continueButton.classList.remove('d-none');
+            }
+            syncCreateContinue();
         }
 
-        if (compareCheck) {
-            compareCheck.checked = false;
-            compareCheck.addEventListener('change', syncSecretGate);
-        }
-
-        Promise.all([
-            root.fetch('/account/zk-vault', {
-                credentials: 'same-origin',
-                headers: { Accept: 'application/json' }
-            }).then(function (response) {
-                if (!response.ok) {
-                    throw new Error('zk.vault_unavailable');
-                }
-
-                return response.json();
-            }),
-            receivedScriptFingerprint()
-        ]).then(function (parts) {
-            vaultRecord = parts[0] || {};
-            var fingerprint = String(parts[1] || '');
-            if (hashNode) {
-                hashNode.textContent = fingerprint;
-            }
-            if (!/^[0-9a-f]{64}$/.test(fingerprint)) {
-                refuseFingerprint();
+        /**
+         * @brief Show the next step without creating the vault.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function showCreateNext() {
+            if (!createSecretReady()) {
+                syncCreateContinue();
 
                 return;
             }
-            if (compareCheck) {
-                compareCheck.checked = false;
+            var secret = secretNew ? secretNew.value : '';
+            if (continueButton) {
+                continueButton.disabled = true;
             }
-            syncSecretGate();
+            create(secret, csrf ? csrf.value : '').then(function () {
+                recoveryStored = true;
+                revealRecoveryStep(true);
+            }).catch(function () {
+                recoveryStored = false;
+                revealRecoveryStep(false);
+                showError(modal.getAttribute('data-msg-failed') || '');
+            });
+        }
+
+        /**
+         * @brief Show the recovery step. Plus tard is hidden. Terminer waits for the checkbox.
+         * @param {boolean} withKey Whether the one-time key is on screen.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function revealRecoveryStep(withKey) {
+            if (createStep) {
+                createStep.classList.add('d-none');
+            }
+            if (createNext) {
+                createNext.classList.remove('d-none');
+            }
+            if (unlockPanel) {
+                unlockPanel.classList.add('d-none');
+            }
+            if (laterButton) {
+                laterButton.classList.add('d-none');
+            }
+            if (continueButton) {
+                continueButton.classList.add('d-none');
+            }
+            if (submit) {
+                submit.classList.add('d-none');
+            }
+            if (cancelButton) {
+                cancelButton.classList.remove('d-none');
+            }
+            if (finishButton) {
+                finishButton.classList.remove('d-none');
+            }
+            if (recoveryBox) {
+                recoveryBox.classList.toggle('d-none', !withKey);
+            }
+            if (recoveryLost) {
+                recoveryLost.classList.toggle('d-none', withKey);
+            }
+            if (!withKey && recoveryCheck) {
+                recoveryCheck.checked = false;
+            }
+            syncFinish();
+        }
+
+        /**
+         * @brief Terminer stays inactive until the key is visible and the box is checked.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function syncFinish() {
+            var key = recoveryCode ? String(recoveryCode.textContent || '').trim() : '';
+            if (finishButton) {
+                finishButton.disabled = key === '' || !(recoveryCheck && recoveryCheck.checked);
+            }
+        }
+
+        /**
+         * @brief Post a vault form with the page CSRF token.
+         * @param {string} url Path.
+         * @param {string} token CSRF token.
+         * @return {Promise<void>}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function postVault(url, token) {
+            var body = new FormData();
+            body.append('_csrf_token', token);
+
+            return root.fetch(url, {
+                method: 'POST',
+                body: body,
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+            }).then(function (response) {
+                if (!response.ok) {
+                    throw new Error('zk.vault_store_failed');
+                }
+            });
+        }
+
+        /**
+         * @brief Creation form when no vault exists. Unlock form otherwise.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function showVaultMode() {
+            var creating = !(vaultRecord && vaultRecord.configured);
+            if (unlockPanel) {
+                unlockPanel.classList.toggle('d-none', creating);
+            }
+            if (createStep) {
+                createStep.classList.toggle('d-none', !creating);
+            }
+            if (createNext) {
+                createNext.classList.add('d-none');
+            }
+            if (continueButton) {
+                continueButton.classList.toggle('d-none', !creating);
+            }
+            if (laterButton) {
+                laterButton.classList.toggle('d-none', !creating);
+            }
+            if (cancelButton) {
+                cancelButton.classList.add('d-none');
+            }
+            if (finishButton) {
+                finishButton.classList.add('d-none');
+            }
+            if (submit) {
+                submit.classList.toggle('d-none', creating);
+                submit.disabled = false;
+                submit.textContent = vaultRecord && vaultRecord.configured
+                    ? (modal.getAttribute('data-label-unlock') || '')
+                    : (modal.getAttribute('data-label-create') || '');
+            }
+            syncCreateContinue();
+        }
+
+        /**
+         * @brief Open the optional check. A missing fingerprint stays in that window.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function showOptionalCheck() {
+            if (!checkDialog) {
+                return;
+            }
+            if (hashNode) {
+                hashNode.textContent = '';
+            }
+            if (checkError) {
+                checkError.textContent = '';
+                checkError.classList.add('d-none');
+            }
+            checkDialog.show();
+            receivedScriptFingerprint().then(function (fingerprint) {
+                if (hashNode) {
+                    hashNode.textContent = String(fingerprint || '');
+                }
+            }).catch(function () {
+                if (hashNode) {
+                    hashNode.textContent = '';
+                }
+                if (checkError) {
+                    var checkBody = checkModal ? checkModal.querySelector('[data-msg-fingerprint]') : null;
+                    checkError.textContent = checkBody ? (checkBody.getAttribute('data-msg-fingerprint') || '') : '';
+                    checkError.classList.remove('d-none');
+                }
+            });
+        }
+
+        if (verifyButton) {
+            verifyButton.addEventListener('click', showOptionalCheck);
+        }
+        if (secretNew) {
+            secretNew.addEventListener('input', syncCreateContinue);
+        }
+        if (secretConfirm) {
+            secretConfirm.addEventListener('input', syncCreateContinue);
+        }
+        if (continueButton) {
+            continueButton.addEventListener('click', showCreateNext);
+        }
+
+        root.fetch('/account/zk-vault', {
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' }
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error('zk.vault_unavailable');
+            }
+
+            return response.json();
+        }).then(function (record) {
+            vaultRecord = record || {};
+            showVaultMode();
+            if (vaultRecord.awaitingRecovery) {
+                revealRecoveryStep(false);
+                showError('');
+                dialog.show();
+
+                return null;
+            }
             showError('');
             dialog.show();
         }).catch(function () {
-            refuseFingerprint();
+            showError(modal.getAttribute('data-msg-failed') || '');
+            dialog.show();
         });
 
         if (submit) {
             submit.addEventListener('click', function () {
-                if (!comparisonReady()) {
-                    syncSecretGate();
-
-                    return;
-                }
                 var secret = secretInput ? secretInput.value : '';
                 if (secret === '') {
                     return;
@@ -399,38 +589,70 @@
                     if (secretInput) {
                         secretInput.value = '';
                     }
+                    submit.disabled = false;
                     if (!created) {
                         dialog.hide();
                     }
                 }).catch(function () {
+                    submit.disabled = false;
                     showError(modal.getAttribute('data-msg-failed') || '');
-                    syncSecretGate();
                 });
             });
         }
 
         if (recoveryCheck) {
-            recoveryCheck.addEventListener('change', function () {
-                if (!recoveryCheck.checked) {
+            recoveryCheck.addEventListener('change', syncFinish);
+        }
+        if (copyButton) {
+            copyButton.addEventListener('click', function () {
+                var key = recoveryCode ? String(recoveryCode.textContent || '').trim() : '';
+                if (key === '' || !root.navigator.clipboard) {
                     return;
                 }
-                if (recoveryCode) {
-                    recoveryCode.textContent = '';
+                root.navigator.clipboard.writeText(key);
+            });
+        }
+        if (cancelButton) {
+            cancelButton.addEventListener('click', function () {
+                var token = csrf ? csrf.value : '';
+                var drop = recoveryStored || (vaultRecord && vaultRecord.awaitingRecovery)
+                    ? postVault('/account/zk-vault/cancel', token)
+                    : Promise.resolve();
+                drop.then(function () {
+                    root.Zk01.setVaultKey(null);
+                    if (vaultRecord) {
+                        vaultRecord.configured = false;
+                        vaultRecord.awaitingRecovery = false;
+                    }
+                    recoveryStored = false;
+                    if (recoveryCode) {
+                        recoveryCode.textContent = '';
+                    }
+                    dialog.hide();
+                }).catch(function () {
+                    showError(modal.getAttribute('data-msg-failed') || '');
+                });
+            });
+        }
+        if (finishButton) {
+            finishButton.addEventListener('click', function () {
+                if (finishButton.disabled) {
+                    return;
                 }
-                if (recoveryBox) {
-                    recoveryBox.classList.add('d-none');
-                }
-                dialog.hide();
+                postVault('/account/zk-vault/confirm', csrf ? csrf.value : '').then(function () {
+                    if (vaultRecord) {
+                        vaultRecord.awaitingRecovery = false;
+                    }
+                    recoveryStored = false;
+                    dialog.hide();
+                }).catch(function () {
+                    showError(modal.getAttribute('data-msg-failed') || '');
+                });
             });
         }
 
         if (recoveryInput) {
             recoveryInput.addEventListener('change', function () {
-                if (!comparisonReady()) {
-                    recoveryInput.value = '';
-
-                    return;
-                }
                 var raw = root.Zk01.base64UrlToBytes(recoveryInput.value.trim());
                 recoveryInput.value = '';
                 if (raw.byteLength !== 32) {
@@ -456,9 +678,6 @@
          * @author Stephane H.
          */
         function create(secret, token) {
-            if (!comparisonReady()) {
-                return Promise.reject(new Error('zk.fingerprint_missing'));
-            }
             var salt = new Uint8Array(16);
             var vaultKey = new Uint8Array(32);
             root.crypto.getRandomValues(salt);
@@ -490,22 +709,17 @@
                             }
                             root.Zk01.setVaultKey(vaultKey);
                             vaultRecord.configured = true;
+                            vaultRecord.awaitingRecovery = true;
                             vaultRecord.x25519PrivateWrap = identity ? identity.privateWrap : '';
-
-                            return root.Zk01.openIdentity(vaultRecord.x25519PrivateWrap);
-                        }).then(function () {
                             if (recoveryCode) {
                                 recoveryCode.textContent = root.Zk01.base64Url(vaultKey);
                             }
-                            if (recoveryBox) {
-                                recoveryBox.classList.remove('d-none');
-                            }
-                            var later = modal.querySelector('[data-zk-later]');
-                            if (later) {
-                                later.classList.add('d-none');
-                            }
 
-                            return true;
+                            return root.Zk01.openIdentity(vaultRecord.x25519PrivateWrap).then(function () {
+                                return true;
+                            }, function () {
+                                return true;
+                            });
                         });
                     });
                 });
@@ -520,10 +734,6 @@
          * @author Stephane H.
          */
         function unlock(secret) {
-            if (!comparisonReady()) {
-                return Promise.reject(new Error('zk.fingerprint_missing'));
-            }
-
             return argon(secret, root.Zk01.base64UrlToBytes(vaultRecord.salt)).then(function (derived) {
                 return root.Zk01.unwrapBytes(derived, vaultRecord.wrap, new TextEncoder().encode('vault-key'));
             }).then(function (vaultKey) {

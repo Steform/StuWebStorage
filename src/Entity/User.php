@@ -490,6 +490,23 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     }
 
     /**
+     * @brief Drop the vault envelope so a creation that was not confirmed can be abandoned.
+     * @return void
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    public function clearZkVault(): void
+    {
+        $this->zkVaultSalt = null;
+        $this->zkVaultMemoryKib = null;
+        $this->zkVaultIterations = null;
+        $this->zkVaultParallelism = null;
+        $this->zkVaultWrap = null;
+        $this->zkX25519Public = null;
+        $this->zkX25519PrivateWrap = null;
+    }
+
+    /**
      * @brief Remove temporary sensitive data.
      * @param void No input parameter.
      * @return void

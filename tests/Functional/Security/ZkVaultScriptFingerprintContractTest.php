@@ -59,7 +59,7 @@ final class ZkVaultScriptFingerprintContractTest extends WebTestCase
 
         $twig = $this->readSource('templates/files/index.html.twig');
         self::assertStringContainsString('data-zk-fingerprint></code>', $twig);
-        self::assertStringContainsString('data-zk-fingerprint-compared autocomplete="off"', $twig);
+        self::assertStringNotContainsString('data-zk-fingerprint-compared', $twig);
         self::assertStringNotContainsString('scriptSha256', $twig);
 
         $script = $this->readSource('public/js/zk-vault.js');
@@ -67,16 +67,15 @@ final class ZkVaultScriptFingerprintContractTest extends WebTestCase
         self::assertStringContainsString('js/vendor/hash-wasm-argon2-4.12.0.js', $script);
         self::assertStringContainsString("'js/zk01.js'", $script);
         self::assertStringContainsString("'js/zk-vault.js'", $script);
-        self::assertStringContainsString('secretInput.disabled = !ready', $script);
-        self::assertGreaterThanOrEqual(3, substr_count($script, 'if (!comparisonReady())'));
-        self::assertStringContainsString('compareCheck.checked = false', $script);
+        self::assertStringNotContainsString('secretInput.disabled = !ready', $script);
+        self::assertStringNotContainsString('if (!comparisonReady())', $script);
         self::assertStringNotContainsString('localStorage', $script);
         self::assertStringNotContainsString('sessionStorage', $script);
         self::assertStringNotContainsString('scriptSha256', $script);
 
         $french = $this->readSource('translations/messages.fr.yaml');
         self::assertStringContainsString('scripts reçus par cet onglet', $french);
-        self::assertStringContainsString("L''empreinte affichée est la même", $french);
+        self::assertStringContainsString('lue ailleurs que sur ce site', $french);
         self::assertStringNotContainsString('servis par cette instance', $french);
     }
 
@@ -116,11 +115,9 @@ final class ZkVaultScriptFingerprintContractTest extends WebTestCase
         $html = (string) $page->getContent();
         self::assertSame(Response::HTTP_OK, $page->getStatusCode());
         self::assertStringContainsString('data-zk-fingerprint></code>', $html);
-        self::assertStringContainsString('Fingerprint of the scripts this tab received', $html);
-        self::assertStringContainsString('repository release, read outside this site', $html);
-        self::assertStringContainsString('data-zk-fingerprint-compared', $html);
-        self::assertStringContainsString('The fingerprint shown here is the same as the repository release, read outside this site.', $html);
-        self::assertStringNotContainsString('data-zk-fingerprint-compared checked', $html);
+        self::assertStringContainsString('Check this page (optional)', $html);
+        self::assertStringContainsString('read somewhere other than this site', $html);
+        self::assertStringNotContainsString('data-zk-fingerprint-compared', $html);
         self::assertStringContainsString('js/vendor/hash-wasm-argon2-4.12.0.js', $html);
         self::assertStringContainsString('js/zk01.js', $html);
         self::assertStringContainsString('js/zk-vault.js', $html);

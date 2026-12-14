@@ -176,6 +176,12 @@ Relevé le 2026-12-10. Ces points ne cassent pas les fichiers déjà en CVF3. Il
 
 **Fait.** 2026-12-10. Clé `zk.vault_locked` dans les `messages.*.yaml` ; message d’envoi via `data-msg-vault-locked` sur la modale d’upload. Le bouton « Plus tard » ferme la modale et laisse l’espace fichiers utilisable pour le reste.
 
+### Modale coffre trop technique
+
+**Ouvert.** 2026-12-14. [EPIC-SEC-VAULT-UX](epics/EPIC-SEC-VAULT-UX.md), stories [`001`](stories/STORY-SEC-VAULT-UX-001.md) à [`004`](stories/STORY-SEC-VAULT-UX-004.md).
+
+La modale demande de comparer l’empreinte des scripts avant le secret. Le public doit seulement choisir un secret (12 caractères, retapé) puis ranger la clé de secours. L’empreinte passe dans une seconde fenêtre, ouverte par un lien. Ce trou passe à **Fait** avec le code de l’épic, pas avec ce lien.
+
 ### Empreinte des scripts calculée par l’instance
 
 **Fait.** 2026-12-10. [EPIC-SEC-SCRIPT](epics/EPIC-SEC-SCRIPT.md), stories [001](stories/STORY-SEC-SCRIPT-001.md) à [004](stories/STORY-SEC-SCRIPT-004.md).

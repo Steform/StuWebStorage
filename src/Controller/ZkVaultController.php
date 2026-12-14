@@ -16,6 +16,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -26,6 +27,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  */
 final class ZkVaultController extends AbstractController
 {
+    private const AWAITING_RECOVERY = 'zk_vault_awaiting_recovery';
     /**
      * @brief Wire persistence for vault and share envelopes.
      * @param EntityManagerInterface $entityManager Doctrine entity manager.
@@ -44,19 +46,23 @@ final class ZkVaultController extends AbstractController
 
     /**
      * @brief Return the stored vault parameters. The script fingerprint is computed in the browser.
+     * @param Request $request HTTP request. The session may still be waiting for the recovery step.
      * @return JsonResponse
      * @date 2026-12-10
      * @author Stephane H.
      */
     #[Route('/account/zk-vault', name: 'zk_vault_show', methods: ['GET'])]
     #[IsGranted('ROLE_USER')]
-    public function show(): JsonResponse
+    public function show(Request $request): JsonResponse
     {
         $user = $this->currentUser();
         $body = [
             'status' => 'ok',
             'configured' => $user->hasZkVault(),
         ];
+        if ($this->isAwaitingRecovery($request)) {
+            $body['awaitingRecovery'] = true;
+        }
         if ($user->hasZkVault()) {
             $body['salt'] = $user->getZkVaultSalt();
             $body['memoryKiB'] = $user->getZkVaultMemoryKib();
@@ -68,6 +74,57 @@ final class ZkVaultController extends AbstractController
         }
 
         return new JsonResponse($body);
+    }
+
+    /**
+     * @brief Whether this session still has to confirm the recovery key.
+     * @param Request $request HTTP request.
+     * @return bool
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    private function isAwaitingRecovery(Request $request): bool
+    {
+        return $request->hasSession() && $request->getSession()->get(self::AWAITING_RECOVERY) === true;
+    }
+
+    /**
+     * @brief Explain the vault secret in a few sentences. Opened from the create step.
+     * @return Response
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    #[Route('/account/zk-vault/help/secret', name: 'zk_vault_help_secret', methods: ['GET'])]
+    #[IsGranted('ROLE_USER')]
+    public function helpSecret(): Response
+    {
+        return $this->render('account/zk_vault_secret_help.html.twig');
+    }
+
+    /**
+     * @brief Explain where to keep the recovery key.
+     * @return Response
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    #[Route('/account/zk-vault/help/recovery', name: 'zk_vault_help_recovery', methods: ['GET'])]
+    #[IsGranted('ROLE_USER')]
+    public function helpRecovery(): Response
+    {
+        return $this->render('account/zk_vault_recovery_help.html.twig');
+    }
+
+    /**
+     * @brief Explain the optional page check. It does not unlock the vault.
+     * @return Response
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    #[Route('/account/zk-vault/help/verify', name: 'zk_vault_help_verify', methods: ['GET'])]
+    #[IsGranted('ROLE_USER')]
+    public function helpVerify(): Response
+    {
+        return $this->render('account/zk_vault_verify_help.html.twig');
     }
 
     /**
@@ -122,6 +179,50 @@ final class ZkVaultController extends AbstractController
             $privateWrap !== '' ? $privateWrap : null,
         );
         $this->entityManager->flush();
+        $request->getSession()->set(self::AWAITING_RECOVERY, true);
+
+        return new JsonResponse(['status' => 'ok']);
+    }
+
+    /**
+     * @brief Mark the recovery key as stored. The vault envelope stays.
+     * @param Request $request HTTP request.
+     * @return JsonResponse
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    #[Route('/account/zk-vault/confirm', name: 'zk_vault_confirm', methods: ['POST'])]
+    #[IsGranted('ROLE_USER')]
+    public function confirmRecovery(Request $request): JsonResponse
+    {
+        if (!$this->isCsrfTokenValid('zk_vault', (string) $request->request->get('_csrf_token', ''))) {
+            return new JsonResponse(['status' => 'error', 'message' => 'files.flash.csrf_invalid'], 403);
+        }
+        $request->getSession()->remove(self::AWAITING_RECOVERY);
+
+        return new JsonResponse(['status' => 'ok']);
+    }
+
+    /**
+     * @brief Drop a vault that was created and not yet confirmed on the recovery step.
+     * @param Request $request HTTP request.
+     * @return JsonResponse
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    #[Route('/account/zk-vault/cancel', name: 'zk_vault_cancel', methods: ['POST'])]
+    #[IsGranted('ROLE_USER')]
+    public function cancelUnconfirmed(Request $request): JsonResponse
+    {
+        if (!$this->isCsrfTokenValid('zk_vault', (string) $request->request->get('_csrf_token', ''))) {
+            return new JsonResponse(['status' => 'error', 'message' => 'files.flash.csrf_invalid'], 403);
+        }
+        if (!$this->isAwaitingRecovery($request)) {
+            return new JsonResponse(['status' => 'error', 'message' => 'zk.vault_exists'], 409);
+        }
+        $this->currentUser()->clearZkVault();
+        $this->entityManager->flush();
+        $request->getSession()->remove(self::AWAITING_RECOVERY);
 
         return new JsonResponse(['status' => 'ok']);
     }
