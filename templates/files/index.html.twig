@@ -666,6 +666,11 @@
                             <input class="form-control mb-3" type="password" id="zk-vault-secret-new" data-zk-secret-new autocomplete="new-password">
                             <label class="form-label" for="zk-vault-secret-confirm">{{ 'zk.vault.secret_confirm'|trans({}, 'messages', currentLocale) }}</label>
                             <input class="form-control mb-3" type="password" id="zk-vault-secret-confirm" data-zk-secret-confirm autocomplete="new-password">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" id="zk-vault-keep-create" data-zk-keep>
+                                <label class="form-check-label" for="zk-vault-keep-create">{{ 'zk.vault.keep'|trans({}, 'messages', currentLocale) }}</label>
+                            </div>
+                            <p class="small text-body-secondary">{{ 'zk.vault.keep_hint'|trans({}, 'messages', currentLocale) }}</p>
                             <a href="{{ path('zk_vault_help_secret') }}" target="_blank" rel="noopener noreferrer">{{ 'zk.vault.help'|trans({}, 'messages', currentLocale) }}</a>
                         </div>
                         <div class="d-none" data-zk-create-step="2">
@@ -686,6 +691,11 @@
                         <p class="small text-body-secondary">{{ 'zk.vault.intro'|trans({}, 'messages', currentLocale) }}</p>
                         <label class="form-label" for="zk-vault-secret">{{ 'zk.vault.secret_label'|trans({}, 'messages', currentLocale) }}</label>
                         <input class="form-control mb-3" type="password" id="zk-vault-secret" data-zk-secret autocomplete="off">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="zk-vault-keep-unlock" data-zk-keep>
+                            <label class="form-check-label" for="zk-vault-keep-unlock">{{ 'zk.vault.keep'|trans({}, 'messages', currentLocale) }}</label>
+                        </div>
+                        <p class="small text-body-secondary mb-3">{{ 'zk.vault.keep_hint'|trans({}, 'messages', currentLocale) }}</p>
                         <label class="form-label" for="zk-vault-recovery-input">{{ 'zk.vault.recovery_input'|trans({}, 'messages', currentLocale) }}</label>
                         <input class="form-control" type="text" id="zk-vault-recovery-input" data-zk-recovery-input autocomplete="off">
                         </div>

@@ -176,6 +176,12 @@ Relevé le 2026-12-10. Ces points ne cassent pas les fichiers déjà en CVF3. Il
 
 **Fait.** 2026-12-10. Clé `zk.vault_locked` dans les `messages.*.yaml` ; message d’envoi via `data-msg-vault-locked` sur la modale d’upload. Le bouton « Plus tard » ferme la modale et laisse l’espace fichiers utilisable pour le reste.
 
+### Coffre redemandé à chaque page
+
+**Fait.** 2026-12-14. [EPIC-SEC-VAULT-KEEP](epics/EPIC-SEC-VAULT-KEEP.md), stories [`001`](stories/STORY-SEC-VAULT-KEEP-001.md) à [`003`](stories/STORY-SEC-VAULT-KEEP-003.md).
+
+La case **Retenir sur cet appareil** garde la clé ouverte dans ce navigateur. Le secret tapé n’est pas stocké. Sans la case, chaque chargement redemande le secret. La déconnexion, via `RMCLEAR`, retire les clés `zk-vault-keep`. Rouvrir le navigateur sans se déconnecter les laisse.
+
 ### Modale coffre trop technique
 
 **Ouvert.** 2026-12-14. [EPIC-SEC-VAULT-UX](epics/EPIC-SEC-VAULT-UX.md), stories [`001`](stories/STORY-SEC-VAULT-UX-001.md) à [`004`](stories/STORY-SEC-VAULT-UX-004.md).

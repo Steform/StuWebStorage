@@ -1349,6 +1349,8 @@ zk:
     verify_hint: 'Palygink šį kodą su savo versijos eilute, perskaityta ne šioje svetainėje.'
     help_verify_title: 'Tikrinti šį puslapį'
     help_verify_body: 'Šį kodą naršyklė apskaičiuoja iš gautų scenarijų. Palygink jį su savo versijos eilute, perskaityta ne šioje svetainėje. Jo nereikia seifui sukurti ar atidaryti.'
+    keep: 'Laikyti šiame įrenginyje'
+    keep_hint: 'Šiame įrenginyje seifas atsidarys pats, kol esi prisijungęs. Kas naudoja šią naršyklę, galės skaityti apsaugotus failus be slaptažodžio.'
     secret_label: 'Vault secret'
     recovery_input: 'Recovery code'
     create: 'Create the vault'

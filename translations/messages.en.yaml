@@ -1542,6 +1542,8 @@ zk:
     verify_hint: 'Compare this code with the line of your version, read somewhere other than this site.'
     help_verify_title: 'Check this page'
     help_verify_body: 'This code is computed in your browser from the scripts this tab received. Compare it with the line of your version, read somewhere other than this site. You do not need it to create or open the vault.'
+    keep: 'Keep on this device'
+    keep_hint: 'On this device, the vault will open by itself while you are signed in. Someone who uses this browser will be able to read your protected files without the secret.'
     secret_label: 'Vault secret'
     recovery_input: 'Recovery code'
     create: 'Create the vault'

@@ -1542,6 +1542,8 @@ zk:
     verify_hint: 'Compare ce code avec la ligne de ta version, lue ailleurs que sur ce site.'
     help_verify_title: 'Vérifier cette page'
     help_verify_body: 'Ce code est calculé dans ton navigateur, à partir des scripts reçus par cet onglet. Compare-le avec la ligne de ta version, lue ailleurs que sur ce site. Tu n''en as pas besoin pour créer ou ouvrir le coffre.'
+    keep: 'Retenir sur cet appareil'
+    keep_hint: 'Sur cet appareil, le coffre s''ouvrira tout seul tant que tu es connecté. Quelqu''un qui utilise ce navigateur pourra lire tes fichiers protégés sans le secret.'
     secret_label: 'Secret du coffre'
     recovery_input: 'Code de récupération'
     create: 'Créer le coffre'

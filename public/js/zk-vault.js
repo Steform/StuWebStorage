@@ -279,6 +279,7 @@
         var recoveryCode = modal.querySelector('[data-zk-recovery-code]');
         var recoveryCheck = modal.querySelector('[data-zk-recovery-check]');
         var csrf = modal.querySelector('[data-zk-csrf]');
+        var openedKeyText = '';
         var dialog = root.bootstrap.Modal.getOrCreateInstance(modal);
         var reopen = root.document.getElementById('zk-vault-reopen');
         if (reopen) {
@@ -294,11 +295,152 @@
             if (secretConfirm) {
                 secretConfirm.value = '';
             }
+            clearKeepChoice();
             showVaultMode();
             if (reopen && !root.Zk01.hasVaultKey()) {
                 reopen.classList.remove('d-none');
             }
         });
+
+        /**
+         * @brief Uncheck every keep box so the next opening starts blank.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function clearKeepChoice() {
+            var boxes = modal.querySelectorAll('[data-zk-keep]');
+            var index;
+            for (index = 0; index < boxes.length; index++) {
+                boxes[index].checked = false;
+            }
+        }
+
+        /**
+         * @brief Account id of this files page. Empty on godview, where the vault is not restored.
+         * @return {string}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function currentUserId() {
+            var live = root.document.getElementById('files-live-region');
+            if (!live || live.getAttribute('data-zk-vault') !== '1') {
+                return '';
+            }
+
+            return String(live.getAttribute('data-files-admin-session-user-id') || '').trim();
+        }
+
+        /**
+         * @brief Storage name for one account. Another account does not read this entry.
+         * @param {string} userId Account id.
+         * @return {string}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function keepStorageName(userId) {
+            return 'zk-vault-keep.' + userId;
+        }
+
+        /**
+         * @brief Whether a visible keep box is checked.
+         * @return {boolean}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function keepChosen() {
+            var boxes = modal.querySelectorAll('[data-zk-keep]');
+            var index;
+            for (index = 0; index < boxes.length; index++) {
+                if (boxes[index].checked) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /**
+         * @brief Remember the opened vault key bytes. The typed secret is not stored.
+         * @param {Uint8Array} rawBytes 32-byte vault key.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function noteOpenedKey(rawBytes) {
+            openedKeyText = root.Zk01.base64Url(rawBytes);
+        }
+
+        /**
+         * @brief Write or drop this account's opened key. A missing box removes the stored key.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function persistKeepChoice() {
+            var userId = currentUserId();
+            if (userId === '' || !root.localStorage) {
+                return;
+            }
+            try {
+                if (!keepChosen() || openedKeyText === '') {
+                    root.localStorage.removeItem(keepStorageName(userId));
+
+                    return;
+                }
+                root.localStorage.setItem(keepStorageName(userId), openedKeyText);
+            } catch (ignore) {
+            }
+        }
+
+        /**
+         * @brief Drop this account's opened key after the vault creation is abandoned.
+         * @return {void}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function forgetKeptKey() {
+            var userId = currentUserId();
+            if (userId === '' || !root.localStorage) {
+                return;
+            }
+            try {
+                root.localStorage.removeItem(keepStorageName(userId));
+            } catch (ignore) {
+            }
+        }
+
+        /**
+         * @brief Read a 32-byte opened key for this account. Anything else is ignored.
+         * @param {string} userId Account id.
+         * @return {Uint8Array|null}
+         * @date 2026-12-14
+         * @author Stephane H.
+         */
+        function readKeptKey(userId) {
+            if (userId === '' || !root.localStorage) {
+                return null;
+            }
+            var stored = '';
+            try {
+                stored = String(root.localStorage.getItem(keepStorageName(userId)) || '').trim();
+            } catch (ignore) {
+                return null;
+            }
+            if (stored === '') {
+                return null;
+            }
+            try {
+                var bytes = root.Zk01.base64UrlToBytes(stored);
+                if (!bytes || bytes.byteLength !== 32) {
+                    return null;
+                }
+
+                return bytes;
+            } catch (ignore) {
+                return null;
+            }
+        }
 
         function showError(text) {
             if (!errorBox) {
@@ -570,6 +712,22 @@
 
                 return null;
             }
+            var kept = vaultRecord.configured ? readKeptKey(currentUserId()) : null;
+            if (kept) {
+                root.Zk01.setVaultKey(kept);
+                noteOpenedKey(kept);
+
+                return root.Zk01.openIdentity(vaultRecord.x25519PrivateWrap).then(function () {
+                    if (reopen) {
+                        reopen.classList.add('d-none');
+                    }
+                }, function () {
+                    root.Zk01.setVaultKey(null);
+                    openedKeyText = '';
+                    showError('');
+                    dialog.show();
+                });
+            }
             showError('');
             dialog.show();
         }).catch(function () {
@@ -591,6 +749,7 @@
                     }
                     submit.disabled = false;
                     if (!created) {
+                        persistKeepChoice();
                         dialog.hide();
                     }
                 }).catch(function () {
@@ -628,6 +787,7 @@
                     if (recoveryCode) {
                         recoveryCode.textContent = '';
                     }
+                    forgetKeptKey();
                     dialog.hide();
                 }).catch(function () {
                     showError(modal.getAttribute('data-msg-failed') || '');
@@ -644,6 +804,7 @@
                         vaultRecord.awaitingRecovery = false;
                     }
                     recoveryStored = false;
+                    persistKeepChoice();
                     dialog.hide();
                 }).catch(function () {
                     showError(modal.getAttribute('data-msg-failed') || '');
@@ -661,7 +822,9 @@
                     return;
                 }
                 root.Zk01.setVaultKey(raw);
+                noteOpenedKey(raw);
                 root.Zk01.openIdentity(vaultRecord && vaultRecord.x25519PrivateWrap).then(function () {
+                    persistKeepChoice();
                     dialog.hide();
                 }).catch(function () {
                     showError(modal.getAttribute('data-msg-failed') || '');
@@ -708,6 +871,7 @@
                                 throw new Error('zk.vault_store_failed');
                             }
                             root.Zk01.setVaultKey(vaultKey);
+                            noteOpenedKey(vaultKey);
                             vaultRecord.configured = true;
                             vaultRecord.awaitingRecovery = true;
                             vaultRecord.x25519PrivateWrap = identity ? identity.privateWrap : '';
@@ -738,6 +902,7 @@
                 return root.Zk01.unwrapBytes(derived, vaultRecord.wrap, new TextEncoder().encode('vault-key'));
             }).then(function (vaultKey) {
                 root.Zk01.setVaultKey(vaultKey);
+                noteOpenedKey(vaultKey);
 
                 return root.Zk01.openIdentity(vaultRecord.x25519PrivateWrap);
             }).then(function () {

@@ -5,8 +5,35 @@
  */
 (function () {
     var proofPattern = /^[0-9a-f]{64}$/;
+
+    /**
+     * @brief Drop every kept vault key on this origin. Logout has no account id left to target.
+     * @return {void}
+     * @date 2026-12-14
+     * @author Stephane H.
+     */
+    function forgetKeptVaultKeys() {
+        var prefix = 'zk-vault-keep.';
+        var names = [];
+        var index;
+        var name;
+        try {
+            for (index = 0; index < localStorage.length; index++) {
+                name = localStorage.key(index);
+                if (name && name.indexOf(prefix) === 0) {
+                    names.push(name);
+                }
+            }
+            for (index = 0; index < names.length; index++) {
+                localStorage.removeItem(names[index]);
+            }
+        } catch (ignore) {
+        }
+    }
+
     if (document.cookie.indexOf('RMCLEAR=') !== -1) {
         localStorage.removeItem('rm-proof');
+        forgetKeptVaultKeys();
         document.cookie = 'RMCLEAR=; Max-Age=0; path=/';
     }
     var meta = document.querySelector('meta[name="rm-proof"]');

@@ -1349,6 +1349,8 @@ zk:
     verify_hint: 'Sammenlign denne koden med linjen for din versjon, lest et annet sted enn på dette nettstedet.'
     help_verify_title: 'Sjekk denne siden'
     help_verify_body: 'Denne koden regnes ut i nettleseren fra skriptene fanen mottok. Sammenlign den med linjen for din versjon, lest et annet sted enn på dette nettstedet. Du trenger den ikke for å opprette eller åpne hvelvet.'
+    keep: 'Husk på denne enheten'
+    keep_hint: 'På denne enheten åpnes hvelvet av seg selv så lenge du er innlogget. Noen som bruker denne nettleseren kan lese de beskyttede filene uten hemmeligheten.'
     secret_label: 'Vault secret'
     recovery_input: 'Recovery code'
     create: 'Create the vault'

@@ -1,6 +1,6 @@
 # Index des Epics — StuWebStorage
 
-Documentation fonctionnelle officielle du dépôt. Les **User Stories** vivent dans les fichiers Epic (`US-xx`), sauf **SEC-MFA**, **SEC-SESSION**, **SEC-GCM**, **SEC-REPLAY**, **SEC-LOGIN**, **SEC-GRANT**, **SEC-PLAIN**, **SEC-CLIENT**, **SEC-ZK**, **SEC-LEGACY-CIPHER**, **SEC-SCRIPT**, **SEC-PURGE-REST** et **SEC-VAULT-UX** dont les stories sont dans [`docs/stories/`](../stories/).
+Documentation fonctionnelle officielle du dépôt. Les **User Stories** vivent dans les fichiers Epic (`US-xx`), sauf **SEC-MFA**, **SEC-SESSION**, **SEC-GCM**, **SEC-REPLAY**, **SEC-LOGIN**, **SEC-GRANT**, **SEC-PLAIN**, **SEC-CLIENT**, **SEC-ZK**, **SEC-LEGACY-CIPHER**, **SEC-SCRIPT**, **SEC-PURGE-REST**, **SEC-VAULT-UX** et **SEC-VAULT-KEEP** dont les stories sont dans [`docs/stories/`](../stories/).
 
 Référence technique d’audit (mission Centre des opérations, livrables E0–E6) : [`operation-center-audit/`](../../operation-center-audit/).
 
@@ -37,6 +37,7 @@ Référence technique d’audit (mission Centre des opérations, livrables E0–
 | **SEC-SCRIPT** | [EPIC-SEC-SCRIPT.md](./EPIC-SEC-SCRIPT.md) | **Implémenté.** L’empreinte des scripts du coffre est celle des octets reçus, comparée à la release lue hors de l’instance. Stories : [`STORY-SEC-SCRIPT-001`](../stories/STORY-SEC-SCRIPT-001.md) … [`004`](../stories/STORY-SEC-SCRIPT-004.md) |
 | **SEC-PURGE-REST** | [EPIC-SEC-PURGE-REST.md](./EPIC-SEC-PURGE-REST.md) | **Implémenté.** La purge retire le v1 de toute taille, CVF2, les blobs illisibles et les lignes dont le `.dat` manque. CVF3 et ZK01 restent. Stories : [`STORY-SEC-PURGE-001`](../stories/STORY-SEC-PURGE-001.md) … [`003`](../stories/STORY-SEC-PURGE-003.md) |
 | **SEC-VAULT-UX** | [EPIC-SEC-VAULT-UX.md](./EPIC-SEC-VAULT-UX.md) | **Proposé.** Modale coffre : choisir un secret, ranger la clé de secours. L’empreinte des scripts est une seconde fenêtre, non obligatoire. Stories : [`STORY-SEC-VAULT-UX-001`](../stories/STORY-SEC-VAULT-UX-001.md) … [`004`](../stories/STORY-SEC-VAULT-UX-004.md) |
+| **SEC-VAULT-KEEP** | [EPIC-SEC-VAULT-KEEP.md](./EPIC-SEC-VAULT-KEEP.md) | **Implémenté.** Case « Retenir sur cet appareil » : la clé ouverte reste dans ce navigateur, effacée à la déconnexion. Stories : [`STORY-SEC-VAULT-KEEP-001`](../stories/STORY-SEC-VAULT-KEEP-001.md) … [`003`](../stories/STORY-SEC-VAULT-KEEP-003.md) |
 
 ## Mission Centre des opérations — clôture documentaire
 

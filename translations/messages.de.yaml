@@ -1349,6 +1349,8 @@ zk:
     verify_hint: 'Vergleiche diesen Code mit der Zeile deiner Version, gelesen ausserhalb dieser Website.'
     help_verify_title: 'Diese Seite prüfen'
     help_verify_body: 'Dieser Code wird in deinem Browser aus den empfangenen Skripten berechnet. Vergleiche ihn mit der Zeile deiner Version, gelesen ausserhalb dieser Website. Du brauchst ihn nicht, um den Tresor zu erstellen oder zu öffnen.'
+    keep: 'Auf diesem Gerät behalten'
+    keep_hint: 'Auf diesem Gerät öffnet sich der Tresor von selbst, solange du angemeldet bist. Jemand an diesem Browser kann die geschützten Dateien ohne das Geheimnis lesen.'
     secret_label: 'Vault secret'
     recovery_input: 'Recovery code'
     create: 'Create the vault'

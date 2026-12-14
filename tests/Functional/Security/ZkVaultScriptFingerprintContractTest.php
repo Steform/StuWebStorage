@@ -69,7 +69,8 @@ final class ZkVaultScriptFingerprintContractTest extends WebTestCase
         self::assertStringContainsString("'js/zk-vault.js'", $script);
         self::assertStringNotContainsString('secretInput.disabled = !ready', $script);
         self::assertStringNotContainsString('if (!comparisonReady())', $script);
-        self::assertStringNotContainsString('localStorage', $script);
+        self::assertStringContainsString("localStorage.setItem(keepStorageName(userId), openedKeyText)", $script);
+        self::assertDoesNotMatchRegularExpression('/localStorage\.setItem\([\s\S]{0,120}secret(Input|New)\.value/', $script);
         self::assertStringNotContainsString('sessionStorage', $script);
         self::assertStringNotContainsString('scriptSha256', $script);
 
