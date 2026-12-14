@@ -21,6 +21,7 @@
     var saveInFlight = false;
     var pendingSaveAfterInFlight = false;
     var hasLoadedBackend = false;
+    var ignoreAppliedFlag = false;
 
     /**
      * @brief Parse JSON text safely.
@@ -136,14 +137,19 @@
     }
 
     /**
-     * @brief Return true when the URL explicitly sets a view query parameter.
+     * @brief Return true when the URL pins a view the user asked for.
      * @param void No input parameter.
      * @return {boolean}
-     * @date 2026-06-30
+     * @date 2026-12-14
      * @author Stephane H.
      */
     function hasExplicitViewInUrl() {
-        return new URLSearchParams(window.location.search).has('view');
+        var params = new URLSearchParams(window.location.search);
+        if (!params.has('view')) {
+            return false;
+        }
+
+        return params.get('ui_pref_applied') !== '1';
     }
 
     /**
@@ -329,18 +335,14 @@
         sections.shared_for_me = parseBool(String(window.localStorage.getItem(LEGACY_SECTION_SHARED_FOR_ME_KEY) || ''), sections.shared_for_me);
 
         var scope = typeof listing.listing_scope === 'string' && listing.listing_scope !== '' ? listing.listing_scope : 'both';
-        var viewFromListing = typeof listing.view === 'string' && listing.view !== '' ? listing.view : '';
-        var defaultView = isMobileViewport() ? 'grid' : 'list';
-        var effectiveView = viewFromListing !== '' ? viewFromListing : defaultView;
+        var displayedView = listing.view === 'grid' ? 'grid' : 'list';
         var filesViewMode = localCanonical.filesViewMode === 'grid' ? 'grid' : 'list';
         var filesViewModeMobile = localCanonical.filesViewModeMobile === 'list' ? 'list' : 'grid';
 
-        if (viewFromListing !== '') {
-            if (isMobileViewport()) {
-                filesViewModeMobile = effectiveView === 'grid' ? 'grid' : 'list';
-            } else {
-                filesViewMode = effectiveView === 'grid' ? 'grid' : 'list';
-            }
+        if (isMobileViewport()) {
+            filesViewModeMobile = displayedView;
+        } else {
+            filesViewMode = displayedView;
         }
 
         return {
@@ -413,7 +415,7 @@
         if (desiredView === currentView && desiredScope === currentScope) {
             return;
         }
-        if (window.location.search.indexOf('ui_pref_applied=1') !== -1) {
+        if (!ignoreAppliedFlag && window.location.search.indexOf('ui_pref_applied=1') !== -1) {
             return;
         }
         var params = buildQueryParams(state);
@@ -631,7 +633,9 @@
                     return;
                 }
                 var pref = readLocalCanonicalPreferences() || getDefaultPreferences();
+                ignoreAppliedFlag = true;
                 applyViewAndScopeWithReload(pref);
+                ignoreAppliedFlag = false;
             }, RESIZE_DEBOUNCE_MS);
         });
     }
